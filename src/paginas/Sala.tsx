@@ -9,10 +9,12 @@ import { EliminarSala } from '../componentes/sala/EliminarSala.tsx'
 import { EscribirMensaje } from '../componentes/sala/EscribirMensaje.tsx'
 import { ListaMensajes } from '../componentes/sala/ListaMensajes.tsx'
 import { Participantes } from '../componentes/sala/Participantes.tsx'
+import { Cuadricula } from '../componentes/sala/Cuadricula.tsx'
 import { btnPeligro, btnPrimario, btnSecundario, tituloPagina } from '../estilos.ts'
 import { tokenActual } from '../firebase/ingresar.ts'
 import { useHistorial } from '../sala/use-historial.ts'
 import { useSalaEnVivo, type EstadoConexion } from '../sala/use-sala-en-vivo.ts'
+import { useVideo } from '../sala/use-video.ts'
 import { useSesion } from '../sesion/use-sesion.ts'
 import { useTitulo } from '../use-titulo.ts'
 
@@ -86,6 +88,14 @@ function SalaAbierta({ sala, uid, onCambio }: SalaAbiertaProps) {
   }, [sala, navigate])
 
   const vivo = useSalaEnVivo({ salaId: sala.id, uid, onEliminada })
+  const video = useVideo({
+    socket: vivo.socketRef,
+    salaId: sala.id,
+    uid,
+    participantes: vivo.participantes,
+    conectada: vivo.conexion === 'conectada',
+    ice: vivo.ice,
+  })
   const historial = useHistorial({
     salaId: sala.id,
     agregar: vivo.agregar,
@@ -136,6 +146,17 @@ function SalaAbierta({ sala, uid, onCambio }: SalaAbiertaProps) {
       <div aria-live="polite">
         <AvisoConexion conexion={vivo.conexion} reintentar={vivo.reintentar} />
       </div>
+      {/* El video queda en la misma página que el chat. No hay una ventana flotante. */}
+      <Cuadricula
+        participantes={vivo.participantes}
+        uid={uid}
+        local={video.local}
+        remotos={video.remotos}
+        medios={video.medios}
+        fase={video.fase}
+        fallo={video.fallo}
+        onReintentar={video.reintentar}
+      />
       <div className="mt-6 flex flex-col gap-4 md:flex-row md:items-start md:gap-6">
         <section
           aria-labelledby="titulo-chat"

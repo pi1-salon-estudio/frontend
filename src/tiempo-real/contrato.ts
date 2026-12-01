@@ -10,6 +10,11 @@ export const EVENTOS = {
   eliminada: 'sala:eliminada', // servidor → sala { salaId }, antes de borrarla
   enviar: 'chat:enviar', // cliente → servidor { salaId, texto }, ack { ok, mensaje } | { ok: false, codigo, mensaje }
   mensaje: 'chat:mensaje', // servidor → los demás de la sala, el Mensaje directo
+  oferta: 'rtc:oferta', // cliente → servidor { salaId, para, descripcion }, ack { ok }
+  respuesta: 'rtc:respuesta', // cliente → servidor { salaId, para, descripcion }
+  candidato: 'rtc:candidato', // cliente → servidor { salaId, para, candidato }
+  medios: 'rtc:medios', // cliente → servidor { salaId, camara, microfono }; servidor → los demás { salaId, uid, camara, microfono }
+  salio: 'rtc:salio', // servidor → los demás { salaId, uid }
 } as const
 
 // Decisión de diseño 10: el mismo número valida la interfaz y el servidor.
@@ -90,4 +95,54 @@ export function leerRespuesta(valor: unknown): Respuesta {
 // cuando no hay respuesta o no llega texto.
 export function mensajeDeEnvio(mensaje?: string): string {
   return mensaje || 'No se envió tu mensaje. Revisa tu conexión y vuelve a intentarlo.'
+}
+
+export type ServidorIce = { urls: string; username?: string; credential?: string }
+
+export type DescripcionRtc = { type: 'offer' | 'answer'; sdp: string }
+
+export type CandidatoRtc = { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null }
+
+export function leerIce(valor: unknown): ServidorIce[] {
+  if (!Array.isArray(valor)) return []
+  const lista: ServidorIce[] = []
+  for (const item of valor) {
+    if (!esObjeto(item) || typeof item.urls !== 'string' || !item.urls) continue
+    const servidor: ServidorIce = { urls: item.urls }
+    if (typeof item.username === 'string' && item.username) servidor.username = item.username
+    if (typeof item.credential === 'string' && item.credential) servidor.credential = item.credential
+    lista.push(servidor)
+  }
+  return lista
+}
+
+export function leerDescripcionRemota(datos: Record<string, unknown>): { de: string; descripcion: DescripcionRtc } | null {
+  if (typeof datos.de !== 'string' || !esObjeto(datos.descripcion)) return null
+  const { type, sdp } = datos.descripcion
+  if ((type !== 'offer' && type !== 'answer') || typeof sdp !== 'string' || !sdp) return null
+  return { de: datos.de, descripcion: { type, sdp } }
+}
+
+export function leerCandidatoRemoto(datos: Record<string, unknown>): { de: string; candidato: CandidatoRtc } | null {
+  if (typeof datos.de !== 'string' || !esObjeto(datos.candidato)) return null
+  const { candidate, sdpMid, sdpMLineIndex } = datos.candidato
+  if (typeof candidate !== 'string' || !candidate) return null
+  const candidato: CandidatoRtc = { candidate }
+  if (typeof sdpMid === 'string' || sdpMid === null) candidato.sdpMid = sdpMid
+  if (typeof sdpMLineIndex === 'number' || sdpMLineIndex === null) candidato.sdpMLineIndex = sdpMLineIndex
+  return { de: datos.de, candidato }
+}
+
+export function leerMediosRemotos(datos: unknown): { salaId: string; uid: string; camara: boolean; microfono: boolean } | null {
+  if (!esObjeto(datos)) return null
+  const { salaId, uid, camara, microfono } = datos
+  if (typeof salaId !== 'string' || typeof uid !== 'string' || typeof camara !== 'boolean' || typeof microfono !== 'boolean') return null
+  return { salaId, uid, camara, microfono }
+}
+
+export function leerSalio(datos: unknown): { salaId: string; uid: string } | null {
+  if (!esObjeto(datos)) return null
+  const { salaId, uid } = datos
+  if (typeof salaId !== 'string' || typeof uid !== 'string') return null
+  return { salaId, uid }
 }
