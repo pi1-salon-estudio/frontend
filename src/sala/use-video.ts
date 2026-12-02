@@ -1,0 +1,270 @@
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import type { Socket } from 'socket.io-client'
+import {
+  EVENTOS,
+  deLaSala,
+  leerCandidatoRemoto,
+  leerDescripcionRemota,
+  leerMediosRemotos,
+  leerSalio,
+  type CandidatoRtc,
+  type DescripcionRtc,
+  type Participante,
+  type ServidorIce,
+} from '../tiempo-real/contrato.ts'
+
+export type FaseVideo = 'pidiendo' | 'listo' | 'denegado' | 'sin-dispositivo' | 'error'
+
+export type MediosDePersona = { camara: boolean; microfono: boolean }
+
+const STUN_PUBLICO: ServidorIce[] = [{ urls: 'stun:stun.l.google.com:19302' }]
+const ESPERA_PARA_OFRECER_MS = 2000
+
+type Par = {
+  pc: RTCPeerConnection
+  ignorarOferta: boolean
+  ofreciendo: boolean
+  candidatos: RTCIceCandidateInit[]
+}
+
+type Opciones = {
+  socket: RefObject<Socket | null>
+  salaId: string
+  uid: string
+  participantes: Participante[]
+  conectada: boolean
+  ice: ServidorIce[]
+}
+
+// US-12. El audio y el video van de navegador a navegador.
+// Si los dos tienen cámara o micrófono, ofrece el uid menor. Si solo uno tiene medios, ofrece ese.
+// Si el otro no avisa en dos segundos, ofrece quien sí tiene medios: pudo haber negado el permiso.
+export function useVideo({ socket, salaId, uid, participantes, conectada, ice }: Opciones) {
+  const [fase, setFase] = useState<FaseVideo>('pidiendo')
+  const [local, setLocal] = useState<MediaStream | null>(null)
+  const [remotos, setRemotos] = useState<Map<string, MediaStream>>(new Map())
+  const [medios, setMedios] = useState<Map<string, MediosDePersona>>(new Map())
+  const [fallo, setFallo] = useState(false)
+  const [intento, setIntento] = useState(0)
+  const [espera, setEspera] = useState(false)
+  const pares = useRef(new Map<string, Par>())
+  const localRef = useRef<MediaStream | null>(null)
+  const iceRef = useRef<ServidorIce[]>(STUN_PUBLICO)
+  const mediosRef = useRef(medios)
+  const puedePedir = typeof navigator.mediaDevices?.getUserMedia === 'function'
+
+  function cerrarPar(otro: string) {
+    const par = pares.current.get(otro)
+    if (!par) return
+    par.pc.close()
+    pares.current.delete(otro)
+    setRemotos((actual) => {
+      if (!actual.has(otro)) return actual
+      const siguiente = new Map(actual)
+      siguiente.delete(otro)
+      return siguiente
+    })
+  }
+
+  function asegurarPar(otro: string): Par {
+    const ya = pares.current.get(otro)
+    if (ya) return ya
+    const pc = new RTCPeerConnection({ iceServers: iceRef.current })
+    const par: Par = { pc, ignorarOferta: false, ofreciendo: false, candidatos: [] }
+    pc.onicecandidate = (evento) => {
+      if (!evento.candidate) return
+      socket.current?.emit(EVENTOS.candidato, { salaId, para: otro, candidato: evento.candidate.toJSON() })
+    }
+    pc.ontrack = (evento) => {
+      const flujo = evento.streams[0] ?? new MediaStream([evento.track])
+      setRemotos((actual) => new Map(actual).set(otro, flujo))
+    }
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed') setFallo(true)
+    }
+    const stream = localRef.current
+    if (stream) {
+      for (const pista of stream.getTracks()) pc.addTrack(pista, stream)
+    }
+    pares.current.set(otro, par)
+    return par
+  }
+
+  async function ofrecer(otro: string, par: Par) {
+    if (par.ofreciendo || par.pc.signalingState !== 'stable' || par.pc.remoteDescription) return
+    par.ofreciendo = true
+    try {
+      await par.pc.setLocalDescription()
+      socket.current?.emit(EVENTOS.oferta, { salaId, para: otro, descripcion: par.pc.localDescription })
+    } catch (error) {
+      par.ofreciendo = false
+      if (error instanceof DOMException && error.name === 'InvalidStateError') return
+      setFallo(true)
+    }
+  }
+
+  async function recibirDescripcion(de: string, descripcion: DescripcionRtc) {
+    const par = asegurarPar(de)
+    const educado = uid > de
+    const choque = descripcion.type === 'offer' && (par.ofreciendo || par.pc.signalingState !== 'stable')
+    par.ignorarOferta = !educado && choque
+    if (par.ignorarOferta) return
+    if (choque && par.pc.signalingState !== 'stable') await par.pc.setLocalDescription({ type: 'rollback' })
+    await par.pc.setRemoteDescription(descripcion)
+    for (const candidato of par.candidatos) await par.pc.addIceCandidate(candidato)
+    par.candidatos = []
+    if (descripcion.type !== 'offer') return
+    await par.pc.setLocalDescription()
+    socket.current?.emit(EVENTOS.respuesta, { salaId, para: de, descripcion: par.pc.localDescription })
+  }
+
+  async function recibirCandidato(de: string, candidato: CandidatoRtc) {
+    const par = pares.current.get(de) ?? asegurarPar(de)
+    if (!par.pc.remoteDescription) {
+      par.candidatos.push(candidato)
+      return
+    }
+    if (par.ignorarOferta) return
+    await par.pc.addIceCandidate(candidato)
+  }
+
+  const acciones = useRef({ recibirDescripcion, recibirCandidato, cerrarPar })
+
+  useEffect(() => {
+    iceRef.current = ice.length > 0 ? ice : STUN_PUBLICO
+    mediosRef.current = medios
+    acciones.current = { recibirDescripcion, recibirCandidato, cerrarPar }
+  })
+
+  useEffect(() => {
+    const actual = socket.current
+    if (!actual || !conectada) return
+    if (!puedePedir) {
+      actual.emit(EVENTOS.medios, { salaId, camara: false, microfono: false })
+      return
+    }
+    let vigente = true
+    const pedir = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+    pedir({ audio: true, video: true })
+      .then((stream) => {
+        if (!vigente) {
+          stream.getTracks().forEach((pista) => pista.stop())
+          return
+        }
+        localRef.current = stream
+        setLocal(stream)
+        setFase('listo')
+        setFallo(false)
+        actual.emit(EVENTOS.medios, { salaId, camara: pistaEnVivo(stream, 'video'), microfono: pistaEnVivo(stream, 'audio') })
+      })
+      .catch((error: unknown) => {
+        if (!vigente) return
+        const nombre = error instanceof DOMException ? error.name : ''
+        const sinEquipo = nombre === 'NotFoundError' || nombre === 'NotReadableError'
+        const bloqueado = nombre === 'NotAllowedError' || nombre === 'SecurityError'
+        setFase(sinEquipo ? 'sin-dispositivo' : bloqueado ? 'denegado' : 'error')
+        actual.emit(EVENTOS.medios, { salaId, camara: false, microfono: false })
+      })
+    return () => {
+      vigente = false
+      localRef.current?.getTracks().forEach((pista) => pista.stop())
+      localRef.current = null
+      setLocal(null)
+    }
+  }, [socket, conectada, salaId, intento, puedePedir])
+
+  useEffect(() => {
+    if (!conectada) return
+    const reloj = setTimeout(() => setEspera(true), ESPERA_PARA_OFRECER_MS)
+    return () => clearTimeout(reloj)
+  }, [conectada, salaId])
+
+  useEffect(() => {
+    const actual = socket.current
+    if (!actual) return
+    function alSalir(datos: unknown) {
+      const salio = leerSalio(datos)
+      if (!salio || salio.salaId !== salaId || salio.uid === uid) return
+      acciones.current.cerrarPar(salio.uid)
+    }
+    function alMedios(datos: unknown) {
+      const leidos = leerMediosRemotos(datos)
+      if (!leidos || leidos.salaId !== salaId || leidos.uid === uid) return
+      setMedios((actual) => new Map(actual).set(leidos.uid, { camara: leidos.camara, microfono: leidos.microfono }))
+    }
+    function aLaDescripcion(datos: unknown) {
+      if (!deLaSala(datos, salaId)) return
+      const descripcion = leerDescripcionRemota(datos)
+      if (!descripcion || descripcion.de === uid) return
+      void acciones.current.recibirDescripcion(descripcion.de, descripcion.descripcion).catch(() => setFallo(true))
+    }
+    function alCandidato(datos: unknown) {
+      if (!deLaSala(datos, salaId)) return
+      const candidato = leerCandidatoRemoto(datos)
+      if (!candidato || candidato.de === uid) return
+      void acciones.current.recibirCandidato(candidato.de, candidato.candidato).catch(() => setFallo(true))
+    }
+    actual.on(EVENTOS.salio, alSalir)
+    actual.on(EVENTOS.medios, alMedios)
+    actual.on(EVENTOS.oferta, aLaDescripcion)
+    actual.on(EVENTOS.respuesta, aLaDescripcion)
+    actual.on(EVENTOS.candidato, alCandidato)
+    return () => {
+      actual.off(EVENTOS.salio, alSalir)
+      actual.off(EVENTOS.medios, alMedios)
+      actual.off(EVENTOS.oferta, aLaDescripcion)
+      actual.off(EVENTOS.respuesta, aLaDescripcion)
+      actual.off(EVENTOS.candidato, alCandidato)
+    }
+  }, [socket, salaId, uid])
+
+  useEffect(() => {
+    const presentes = new Set(participantes.map((persona) => persona.uid).filter((id) => id !== uid))
+    for (const otro of pares.current.keys()) {
+      if (!presentes.has(otro)) cerrarPar(otro)
+    }
+    if (!socket.current) return
+    const stream = localRef.current
+    const yoTengo = Boolean(stream && stream.getTracks().length > 0)
+    for (const otro of presentes) {
+      const par = asegurarPar(otro)
+      if (stream) {
+        for (const pista of stream.getTracks()) {
+          if (!par.pc.getSenders().some((emisor) => emisor.track === pista)) par.pc.addTrack(pista, stream)
+        }
+      }
+      const ajenos = mediosRef.current.get(otro)
+      const sinMediosAjenos = Boolean(ajenos && !ajenos.camara && !ajenos.microfono)
+      const ofrecerAhora = yoTengo && (uid < otro || sinMediosAjenos || espera)
+      if (ofrecerAhora) void ofrecer(otro, par)
+    }
+    // Las funciones leen los refs de esta renderización. No deben rehacer la malla por sí solas.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [participantes, local, socket, uid, medios, espera])
+
+  useEffect(() => {
+    const actuales = pares.current
+    return () => {
+      for (const par of actuales.values()) par.pc.close()
+      actuales.clear()
+    }
+  }, [salaId])
+
+  function reintentar() {
+    for (const par of pares.current.values()) par.pc.close()
+    pares.current.clear()
+    setRemotos(new Map())
+    setMedios(new Map())
+    setFallo(false)
+    setEspera(false)
+    setFase('pidiendo')
+    setIntento((valor) => valor + 1)
+  }
+
+  const faseVisible = conectada && !puedePedir ? 'sin-dispositivo' : fase
+  return { fase: faseVisible, local, remotos, medios, fallo, reintentar }
+}
+
+function pistaEnVivo(stream: MediaStream, tipo: 'audio' | 'video'): boolean {
+  return stream.getTracks().some((pista) => pista.kind === tipo && pista.readyState === 'live' && pista.enabled)
+}

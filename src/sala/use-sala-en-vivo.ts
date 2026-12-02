@@ -6,10 +6,12 @@ import {
   deLaSala,
   leerMensaje,
   leerParticipantes,
+  leerIce,
   leerRespuesta,
   mensajeDeEnvio,
   type Mensaje,
   type Participante,
+  type ServidorIce,
 } from '../tiempo-real/contrato.ts'
 import { URL_TIEMPO_REAL, crearSocket } from '../tiempo-real/socket.ts'
 import { cambiosDeParticipantes, unirMensajes } from './listas.ts'
@@ -34,6 +36,7 @@ export function useSalaEnVivo({ salaId, uid, onEliminada }: Opciones) {
   const [mensajes, setMensajes] = useState<Mensaje[]>([])
   const [anuncio, setAnuncio] = useState('')
   const [reconexiones, setReconexiones] = useState(0)
+  const [ice, setIce] = useState<ServidorIce[]>([])
   const socketRef = useRef<Socket | null>(null)
   const avisos = useRef({ onEliminada })
 
@@ -47,8 +50,8 @@ export function useSalaEnVivo({ salaId, uid, onEliminada }: Opciones) {
 
   useEffect(() => {
     if (!URL_TIEMPO_REAL) return
-    const socket = crearSocket(URL_TIEMPO_REAL)
-    socketRef.current = socket
+    const socketCreado = crearSocket(URL_TIEMPO_REAL)
+    socketRef.current = socketCreado
     let tokenRenovado = false
     // Última lista recibida, para saber quién entró o salió. Arranca vacía: al entrar no se
     // anuncia a quienes ya estaban, solo los cambios que vengan después.
@@ -64,7 +67,7 @@ export function useSalaEnVivo({ salaId, uid, onEliminada }: Opciones) {
     }
 
     function entrar() {
-      socket.timeout(ESPERA_MS).emit(EVENTOS.entrar, { salaId }, (error: Error | null, respuesta: unknown) => {
+      socketCreado.timeout(ESPERA_MS).emit(EVENTOS.entrar, { salaId }, (error: Error | null, respuesta: unknown) => {
         if (error) {
           setConexion('sin-conexion')
           return
@@ -75,58 +78,60 @@ export function useSalaEnVivo({ salaId, uid, onEliminada }: Opciones) {
           return
         }
         recibirParticipantes(leerParticipantes(r.datos.participantes))
+        const servidores = leerIce(r.datos.ice)
+        if (servidores.length > 0) setIce(servidores)
         setConexion('conectada')
         // Cada reconexión sube este número para que el historial traiga lo que llegó mientras tanto.
         setReconexiones((n) => n + 1)
       })
     }
 
-    socket.on('connect', () => {
+    socketCreado.on('connect', () => {
       tokenRenovado = false
       entrar()
     })
-    socket.on('connect_error', (error) => {
+    socketCreado.on('connect_error', (error) => {
       if (error.message === 'NO_AUTORIZADO') {
         // El token pudo vencer con la pestaña abierta: se renueva una vez y se intenta de nuevo.
         if (!tokenRenovado) {
           tokenRenovado = true
           tokenActual(true)
-            .then(() => socket.connect())
+            .then(() => socketCreado.connect())
             .catch(() => setConexion('rechazada'))
           return
         }
         setConexion('rechazada')
         return
       }
-      setConexion(socket.active ? 'reconectando' : 'sin-conexion')
+      setConexion(socketCreado.active ? 'reconectando' : 'sin-conexion')
     })
-    socket.on('disconnect', (motivo) => {
+    socketCreado.on('disconnect', (motivo) => {
       if (motivo === 'io client disconnect') return
-      setConexion(socket.active ? 'reconectando' : 'sin-conexion')
+      setConexion(socketCreado.active ? 'reconectando' : 'sin-conexion')
     })
-    socket.io.on('reconnect_failed', () => setConexion('sin-conexion'))
+    socketCreado.io.on('reconnect_failed', () => setConexion('sin-conexion'))
 
-    socket.on(EVENTOS.participantes, (datos: unknown) => {
+    socketCreado.on(EVENTOS.participantes, (datos: unknown) => {
       if (deLaSala(datos, salaId)) recibirParticipantes(leerParticipantes(datos.participantes))
     })
     // chat:mensaje llega a los demás, nunca a quien lo envió (ese lo recibe en el ack).
-    socket.on(EVENTOS.mensaje, (datos: unknown) => {
+    socketCreado.on(EVENTOS.mensaje, (datos: unknown) => {
       const m = leerMensaje(datos)
       if (!m || m.salaId !== salaId) return
       setMensajes((actuales) => unirMensajes(actuales, [m]))
       // Decisión 8: solo se anuncian los mensajes de otros, sin mover el foco.
       if (m.autorUid !== uid) setAnuncio(`Nuevo mensaje de ${m.nombreUsuario}: ${m.texto}`)
     })
-    socket.on(EVENTOS.eliminada, (datos: unknown) => {
+    socketCreado.on(EVENTOS.eliminada, (datos: unknown) => {
       if (deLaSala(datos, salaId)) avisos.current.onEliminada()
     })
 
-    socket.connect()
+    socketCreado.connect()
     return () => {
-      if (socket.connected) socket.emit(EVENTOS.salir, { salaId })
-      socket.removeAllListeners()
-      socket.io.removeAllListeners()
-      socket.disconnect()
+      if (socketCreado.connected) socketCreado.emit(EVENTOS.salir, { salaId })
+      socketCreado.removeAllListeners()
+      socketCreado.io.removeAllListeners()
+      socketCreado.disconnect()
       socketRef.current = null
     }
   }, [salaId, uid])
@@ -196,5 +201,7 @@ export function useSalaEnVivo({ salaId, uid, onEliminada }: Opciones) {
     enviar,
     eliminarEnVivo,
     reintentar,
+    socketRef,
+    ice,
   }
 }
