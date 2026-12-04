@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { Socket } from 'socket.io-client'
 import {
   EVENTOS,
@@ -24,6 +24,7 @@ type Par = {
   pc: RTCPeerConnection
   ignorarOferta: boolean
   ofreciendo: boolean
+  respondiendo: boolean
   candidatos: RTCIceCandidateInit[]
 }
 
@@ -39,6 +40,8 @@ type Opciones = {
 // US-12. El audio y el video van de navegador a navegador.
 // Si los dos tienen cámara o micrófono, ofrece el uid menor. Si solo uno tiene medios, ofrece ese.
 // Si el otro no avisa en dos segundos, ofrece quien sí tiene medios: pudo haber negado el permiso.
+// Una oferta que llega mientras el permiso sigue abierto se guarda. Responder antes deja el SDP en recvonly
+// y, cuando la cámara aparece, ya no se renegocia: esa persona nunca envía su video.
 export function useVideo({ socket, salaId, uid, participantes, conectada, ice }: Opciones) {
   const [fase, setFase] = useState<FaseVideo>('pidiendo')
   const [local, setLocal] = useState<MediaStream | null>(null)
@@ -50,15 +53,25 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
   const [revision, setRevision] = useState(0)
   const pares = useRef(new Map<string, Par>())
   const localRef = useRef<MediaStream | null>(null)
+  const faseRef = useRef<FaseVideo>('pidiendo')
+  const ofertasPendientes = useRef(new Map<string, DescripcionRtc>())
+  const candidatosPendientes = useRef(new Map<string, CandidatoRtc[]>())
   const iceRef = useRef<ServidorIce[]>(STUN_PUBLICO)
   const mediosRef = useRef(medios)
   const puedePedir = typeof navigator.mediaDevices?.getUserMedia === 'function'
+
+  const cambiarFase = useCallback((siguiente: FaseVideo) => {
+    faseRef.current = siguiente
+    setFase(siguiente)
+  }, [])
 
   function cerrarPar(otro: string) {
     const par = pares.current.get(otro)
     if (!par) return
     par.pc.close()
     pares.current.delete(otro)
+    ofertasPendientes.current.delete(otro)
+    candidatosPendientes.current.delete(otro)
     setRemotos((actual) => {
       if (!actual.has(otro)) return actual
       const siguiente = new Map(actual)
@@ -71,7 +84,7 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
     const ya = pares.current.get(otro)
     if (ya) return ya
     const pc = new RTCPeerConnection({ iceServers: iceRef.current })
-    const par: Par = { pc, ignorarOferta: false, ofreciendo: false, candidatos: [] }
+    const par: Par = { pc, ignorarOferta: false, ofreciendo: false, respondiendo: false, candidatos: [] }
     pc.onicecandidate = (evento) => {
       if (!evento.candidate) return
       socket.current?.emit(EVENTOS.candidato, { salaId, para: otro, candidato: evento.candidate.toJSON() })
@@ -91,8 +104,16 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
     return par
   }
 
+  function engancharPistas(par: Par) {
+    const stream = localRef.current
+    if (!stream) return
+    for (const pista of stream.getTracks()) {
+      if (!par.pc.getSenders().some((emisor) => emisor.track === pista)) par.pc.addTrack(pista, stream)
+    }
+  }
+
   async function ofrecer(otro: string, par: Par) {
-    if (par.ofreciendo || par.pc.signalingState !== 'stable' || par.pc.remoteDescription) return
+    if (par.respondiendo || par.ofreciendo || par.pc.signalingState !== 'stable' || par.pc.remoteDescription) return
     par.ofreciendo = true
     try {
       await par.pc.setLocalDescription()
@@ -106,20 +127,38 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
 
   async function recibirDescripcion(de: string, descripcion: DescripcionRtc) {
     const par = asegurarPar(de)
+    engancharPistas(par)
     const educado = uid > de
     const choque = descripcion.type === 'offer' && (par.ofreciendo || par.pc.signalingState !== 'stable')
     par.ignorarOferta = !educado && choque
     if (par.ignorarOferta) return
-    if (choque && par.pc.signalingState !== 'stable') await par.pc.setLocalDescription({ type: 'rollback' })
-    await par.pc.setRemoteDescription(descripcion)
-    for (const candidato of par.candidatos) await par.pc.addIceCandidate(candidato)
-    par.candidatos = []
-    if (descripcion.type !== 'offer') return
-    await par.pc.setLocalDescription()
-    socket.current?.emit(EVENTOS.respuesta, { salaId, para: de, descripcion: par.pc.localDescription })
+    const guardados = candidatosPendientes.current.get(de)
+    if (guardados) {
+      par.candidatos.push(...guardados)
+      candidatosPendientes.current.delete(de)
+    }
+    if (descripcion.type === 'offer') par.respondiendo = true
+    try {
+      if (choque && par.pc.signalingState !== 'stable') await par.pc.setLocalDescription({ type: 'rollback' })
+      await par.pc.setRemoteDescription(descripcion)
+      for (const candidato of par.candidatos) await par.pc.addIceCandidate(candidato)
+      par.candidatos = []
+      if (descripcion.type !== 'offer') return
+      await par.pc.setLocalDescription()
+      socket.current?.emit(EVENTOS.respuesta, { salaId, para: de, descripcion: par.pc.localDescription })
+    } catch (error) {
+      par.respondiendo = false
+      throw error
+    }
   }
 
   async function recibirCandidato(de: string, candidato: CandidatoRtc) {
+    if (faseRef.current === 'pidiendo' && puedePedir) {
+      const lista = candidatosPendientes.current.get(de) ?? []
+      lista.push(candidato)
+      candidatosPendientes.current.set(de, lista)
+      return
+    }
     const par = pares.current.get(de) ?? asegurarPar(de)
     if (!par.pc.remoteDescription) {
       par.candidatos.push(candidato)
@@ -154,7 +193,7 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
         }
         localRef.current = stream
         setLocal(stream)
-        setFase('listo')
+        cambiarFase('listo')
         setFallo(false)
         actual.emit(EVENTOS.medios, { salaId, camara: pistaEnVivo(stream, 'video'), microfono: pistaEnVivo(stream, 'audio') })
       })
@@ -163,7 +202,7 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
         const nombre = error instanceof DOMException ? error.name : ''
         const sinEquipo = nombre === 'NotFoundError' || nombre === 'NotReadableError'
         const bloqueado = nombre === 'NotAllowedError' || nombre === 'SecurityError'
-        setFase(sinEquipo ? 'sin-dispositivo' : bloqueado ? 'denegado' : 'error')
+        cambiarFase(sinEquipo ? 'sin-dispositivo' : bloqueado ? 'denegado' : 'error')
         actual.emit(EVENTOS.medios, { salaId, camara: false, microfono: false })
       })
     return () => {
@@ -172,7 +211,7 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
       localRef.current = null
       setLocal(null)
     }
-  }, [socket, conectada, salaId, intento, puedePedir])
+  }, [socket, conectada, salaId, intento, puedePedir, cambiarFase])
 
   useEffect(() => {
     if (!conectada) return
@@ -214,6 +253,10 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
       if (!deLaSala(datos, salaId)) return
       const descripcion = leerDescripcionRemota(datos)
       if (!descripcion || descripcion.de === uid) return
+      if (descripcion.descripcion.type === 'offer' && faseRef.current === 'pidiendo' && puedePedir) {
+        ofertasPendientes.current.set(descripcion.de, descripcion.descripcion)
+        return
+      }
       void acciones.current.recibirDescripcion(descripcion.de, descripcion.descripcion).catch(() => setFallo(true))
     }
     function alCandidato(datos: unknown) {
@@ -234,37 +277,46 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
       actual.off(EVENTOS.respuesta, aLaDescripcion)
       actual.off(EVENTOS.candidato, alCandidato)
     }
-  }, [socket, salaId, uid])
+  }, [socket, salaId, uid, puedePedir])
 
   useEffect(() => {
     const presentes = new Set(participantes.map((persona) => persona.uid).filter((id) => id !== uid))
     for (const otro of pares.current.keys()) {
       if (!presentes.has(otro)) cerrarPar(otro)
     }
+    const permisoResuelto = fase !== 'pidiendo' || !puedePedir
+    if (permisoResuelto) {
+      const pendientes = [...ofertasPendientes.current.entries()]
+      ofertasPendientes.current.clear()
+      for (const [de, descripcion] of pendientes) {
+        if (!presentes.has(de)) continue
+        void recibirDescripcion(de, descripcion).catch(() => setFallo(true))
+      }
+    }
     if (!socket.current) return
     const stream = localRef.current
     const yoTengo = Boolean(stream && stream.getTracks().length > 0)
     for (const otro of presentes) {
       const par = asegurarPar(otro)
-      if (stream) {
-        for (const pista of stream.getTracks()) {
-          if (!par.pc.getSenders().some((emisor) => emisor.track === pista)) par.pc.addTrack(pista, stream)
-        }
-      }
+      engancharPistas(par)
       const ajenos = mediosRef.current.get(otro)
       const sinMediosAjenos = Boolean(ajenos && !ajenos.camara && !ajenos.microfono)
-      const ofrecerAhora = yoTengo && (uid < otro || sinMediosAjenos || espera)
+      const ofrecerAhora = permisoResuelto && yoTengo && (uid < otro || sinMediosAjenos || espera)
       if (ofrecerAhora) void ofrecer(otro, par)
     }
     // Las funciones leen los refs de esta renderización. No deben rehacer la malla por sí solas.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [participantes, local, socket, uid, medios, espera])
+  }, [participantes, local, socket, uid, medios, espera, fase, puedePedir])
 
   useEffect(() => {
     const actuales = pares.current
+    const ofertas = ofertasPendientes.current
+    const candidatos = candidatosPendientes.current
     return () => {
       for (const par of actuales.values()) par.pc.close()
       actuales.clear()
+      ofertas.clear()
+      candidatos.clear()
     }
   }, [salaId])
 
@@ -286,11 +338,13 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
   function reintentar() {
     for (const par of pares.current.values()) par.pc.close()
     pares.current.clear()
+    ofertasPendientes.current.clear()
+    candidatosPendientes.current.clear()
     setRemotos(new Map())
     setMedios(new Map())
     setFallo(false)
     setEspera(false)
-    setFase('pidiendo')
+    cambiarFase('pidiendo')
     setIntento((valor) => valor + 1)
   }
 
