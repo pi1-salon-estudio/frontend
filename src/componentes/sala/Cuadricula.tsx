@@ -14,6 +14,8 @@ type CuadriculaProps = {
   fase: FaseVideo
   fallo: boolean
   onReintentar: () => void
+  onAlternarCamara: () => void
+  onAlternarMicrofono: () => void
 }
 
 function columnas(cantidad: number): string {
@@ -34,7 +36,7 @@ function mediosDe(
   medios: Map<string, MediosDePersona>,
 ): MediosDePersona {
   if (persona.uid === localUid) {
-    return fase === 'listo' ? { camara: enVivo(stream, 'video'), microfono: enVivo(stream, 'audio') } : { camara: false, microfono: false }
+    return fase === 'listo' ? { camara: pistaEncendida(stream, 'video'), microfono: pistaEncendida(stream, 'audio') } : { camara: false, microfono: false }
   }
   const aviso = medios.get(persona.uid)
   if (aviso) return aviso
@@ -45,18 +47,45 @@ function enVivo(stream: MediaStream | null, tipo: 'audio' | 'video'): boolean {
   return Boolean(stream?.getTracks().some((pista) => pista.kind === tipo && pista.readyState === 'live' && pista.enabled && !pista.muted))
 }
 
+function pistaEncendida(stream: MediaStream | null, tipo: 'audio' | 'video'): boolean {
+  return Boolean(stream?.getTracks().some((pista) => pista.kind === tipo && pista.readyState === 'live' && pista.enabled))
+}
+
+function tienePista(stream: MediaStream | null, tipo: 'audio' | 'video'): boolean {
+  return Boolean(stream?.getTracks().some((pista) => pista.kind === tipo && pista.readyState === 'live'))
+}
+
 function etiqueta(nombre: string, propio: boolean, mediosPersona: MediosDePersona): string {
   const microfono = mediosPersona.microfono ? 'micrófono encendido' : 'micrófono apagado'
   const camara = mediosPersona.camara ? 'cámara encendida' : 'cámara apagada'
   return propio ? `Tu video, ${microfono}, ${camara}` : `Video de ${nombre}, ${microfono}, ${camara}`
 }
 
-export function Cuadricula({ participantes, uid, local, remotos, medios, fase, fallo, onReintentar }: CuadriculaProps) {
+export function Cuadricula({
+  participantes,
+  uid,
+  local,
+  remotos,
+  medios,
+  fase,
+  fallo,
+  onReintentar,
+  onAlternarCamara,
+  onAlternarMicrofono,
+}: CuadriculaProps) {
   const [volumen, setVolumen] = useState(0.8)
-  const [silencio, setSilencio] = useState(false)
-  const aplicado = silencio ? 0 : volumen
+  const [silenciados, setSilenciados] = useState<Set<string>>(new Set())
   const cantidad = participantes.length
   const solo = cantidad <= 1
+
+  function alternarSilencio(id: string) {
+    setSilenciados((actual) => {
+      const siguiente = new Set(actual)
+      if (siguiente.has(id)) siguiente.delete(id)
+      else siguiente.add(id)
+      return siguiente
+    })
+  }
 
   return (
     <section aria-labelledby="titulo-video" className="mt-6">
@@ -100,15 +129,9 @@ export function Cuadricula({ participantes, uid, local, remotos, medios, fase, f
               max={100}
               value={Math.round(volumen * 100)}
               aria-valuetext={`${Math.round(volumen * 100)} por ciento`}
-              onChange={(evento) => {
-                setSilencio(false)
-                setVolumen(Number(evento.target.value) / 100)
-              }}
+              onChange={(evento) => setVolumen(Number(evento.target.value) / 100)}
             />
           </label>
-          <button type="button" onClick={() => setSilencio((actual) => !actual)} className={btnSecundario} aria-pressed={silencio}>
-            {silencio ? 'Activar el audio de los demás' : 'Silenciar a los demás'}
-          </button>
         </div>
       )}
       <div className={`mt-4 grid gap-3 ${columnas(Math.max(cantidad, 1))}`}>
@@ -116,20 +139,49 @@ export function Cuadricula({ participantes, uid, local, remotos, medios, fase, f
           const propio = persona.uid === uid
           const stream = propio ? local : (remotos.get(persona.uid) ?? null)
           const estado = mediosDe(persona, uid, fase, stream, medios)
+          const silenciado = silenciados.has(persona.uid)
+          const volumenPersona = propio || silenciado ? 0 : volumen
           return (
-            <article key={persona.uid} aria-label={etiqueta(persona.nombreUsuario, propio, estado)} className="relative aspect-video overflow-hidden rounded-xl bg-tinta text-white">
-              {stream && estado.camara ? (
-                <Video stream={stream} muted={propio} volumen={propio ? 0 : aplicado} className="h-full w-full object-cover" />
-              ) : (
-                <span aria-hidden="true" className={`absolute top-1/2 left-1/2 size-16 -translate-x-1/2 -translate-y-1/2 rounded-full ${claseAvatar(persona.avatar)}`} />
+            <div key={persona.uid} className="min-w-0">
+              <article aria-label={etiqueta(persona.nombreUsuario, propio, estado)} className="relative aspect-video overflow-hidden rounded-xl bg-tinta text-white">
+                {stream && estado.camara ? (
+                  <Video stream={stream} muted={propio} volumen={volumenPersona} className="h-full w-full object-cover" />
+                ) : (
+                  <span aria-hidden="true" className={`absolute top-1/2 left-1/2 size-16 -translate-x-1/2 -translate-y-1/2 rounded-full ${claseAvatar(persona.avatar)}`} />
+                )}
+                {stream && !estado.camara && <Video stream={stream} muted={propio} volumen={volumenPersona} className="sr-only" />}
+                {!propio && (
+                  <button
+                    type="button"
+                    onClick={() => alternarSilencio(persona.uid)}
+                    aria-pressed={silenciado}
+                    aria-label={silenciado ? `Activar el audio de ${persona.nombreUsuario}` : `Silenciar a ${persona.nombreUsuario}`}
+                    className={`absolute top-3 right-3 z-10 inline-flex min-h-11 items-center rounded-lg px-3 text-[13px] font-semibold ${silenciado ? 'bg-tinta text-white' : 'border border-linea bg-papel text-tinta'}`}
+                  >
+                    {silenciado ? 'Activar audio' : 'Silenciar'}
+                  </button>
+                )}
+                <p className="absolute bottom-3 left-3 flex flex-wrap gap-2 text-[13px] leading-[18px]">
+                  <span className="rounded-full bg-tinta/80 px-2.5 py-1">{propio ? 'Tú' : persona.nombreUsuario}</span>
+                  <span className="rounded-full bg-tinta/80 px-2.5 py-1">{estado.microfono ? 'Micrófono encendido' : 'Micrófono apagado'}</span>
+                  <span className="rounded-full bg-tinta/80 px-2.5 py-1">{estado.camara ? 'Cámara encendida' : 'Cámara apagada'}</span>
+                </p>
+              </article>
+              {propio && fase === 'listo' && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {tienePista(local, 'audio') && (
+                    <button type="button" onClick={onAlternarMicrofono} aria-pressed={estado.microfono} className={btnSecundario}>
+                      {estado.microfono ? 'Apagar micrófono' : 'Prender micrófono'}
+                    </button>
+                  )}
+                  {tienePista(local, 'video') && (
+                    <button type="button" onClick={onAlternarCamara} aria-pressed={estado.camara} className={btnSecundario}>
+                      {estado.camara ? 'Apagar cámara' : 'Prender cámara'}
+                    </button>
+                  )}
+                </div>
               )}
-              {stream && !estado.camara && <Video stream={stream} muted={propio} volumen={propio ? 0 : aplicado} className="sr-only" />}
-              <p className="absolute bottom-3 left-3 flex flex-wrap gap-2 text-[13px] leading-[18px]">
-                <span className="rounded-full bg-tinta/80 px-2.5 py-1">{propio ? 'Tú' : persona.nombreUsuario}</span>
-                <span className="rounded-full bg-tinta/80 px-2.5 py-1">{estado.microfono ? 'Micrófono encendido' : 'Micrófono apagado'}</span>
-                <span className="rounded-full bg-tinta/80 px-2.5 py-1">{estado.camara ? 'Cámara encendida' : 'Cámara apagada'}</span>
-              </p>
-            </article>
+            </div>
           )
         })}
       </div>
