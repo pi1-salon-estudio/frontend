@@ -47,6 +47,7 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
   const [fallo, setFallo] = useState(false)
   const [intento, setIntento] = useState(0)
   const [espera, setEspera] = useState(false)
+  const [revision, setRevision] = useState(0)
   const pares = useRef(new Map<string, Par>())
   const localRef = useRef<MediaStream | null>(null)
   const iceRef = useRef<ServidorIce[]>(STUN_PUBLICO)
@@ -179,6 +180,23 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
     return () => clearTimeout(reloj)
   }, [conectada, salaId])
 
+  const presentesIds = participantes
+    .map((persona) => persona.uid)
+    .filter((id) => id !== uid)
+    .sort()
+    .join(',')
+
+  useEffect(() => {
+    const stream = localRef.current
+    const actual = socket.current
+    if (!stream || !actual || fase !== 'listo') return
+    actual.emit(EVENTOS.medios, {
+      salaId,
+      camara: pistaEnVivo(stream, 'video'),
+      microfono: pistaEnVivo(stream, 'audio'),
+    })
+  }, [presentesIds, fase, salaId, socket])
+
   useEffect(() => {
     const actual = socket.current
     if (!actual) return
@@ -250,6 +268,21 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
     }
   }, [salaId])
 
+  function alternarPista(tipo: 'audio' | 'video') {
+    const stream = localRef.current
+    if (!stream) return
+    const pistas = stream.getTracks().filter((pista) => pista.kind === tipo && pista.readyState === 'live')
+    if (pistas.length === 0) return
+    const encendido = pistas.some((pista) => pista.enabled)
+    for (const pista of pistas) pista.enabled = !encendido
+    setRevision((valor) => valor + 1)
+    socket.current?.emit(EVENTOS.medios, {
+      salaId,
+      camara: pistaEnVivo(stream, 'video'),
+      microfono: pistaEnVivo(stream, 'audio'),
+    })
+  }
+
   function reintentar() {
     for (const par of pares.current.values()) par.pc.close()
     pares.current.clear()
@@ -262,7 +295,17 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
   }
 
   const faseVisible = conectada && !puedePedir ? 'sin-dispositivo' : fase
-  return { fase: faseVisible, local, remotos, medios, fallo, reintentar }
+  return {
+    fase: faseVisible,
+    local,
+    remotos,
+    medios,
+    fallo,
+    reintentar,
+    alternarCamara: () => alternarPista('video'),
+    alternarMicrofono: () => alternarPista('audio'),
+    revision,
+  }
 }
 
 function pistaEnVivo(stream: MediaStream, tipo: 'audio' | 'video'): boolean {

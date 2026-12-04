@@ -156,6 +156,8 @@ function SalaAbierta({ sala, uid, onCambio }: SalaAbiertaProps) {
         fase={video.fase}
         fallo={video.fallo}
         onReintentar={video.reintentar}
+        onAlternarCamara={video.alternarCamara}
+        onAlternarMicrofono={video.alternarMicrofono}
       />
       <div className="mt-6 flex flex-col gap-4 md:flex-row md:items-start md:gap-6">
         <section
