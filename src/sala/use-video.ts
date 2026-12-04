@@ -19,6 +19,7 @@ export type MediosDePersona = { camara: boolean; microfono: boolean }
 
 const STUN_PUBLICO: ServidorIce[] = [{ urls: 'stun:stun.l.google.com:19302' }]
 const ESPERA_PARA_OFRECER_MS = 2000
+const REINICIOS_MAXIMOS = 2
 
 type Par = {
   pc: RTCPeerConnection
@@ -42,6 +43,8 @@ type Opciones = {
 // Si el otro no avisa en dos segundos, ofrece quien sí tiene medios: pudo haber negado el permiso.
 // Una oferta que llega mientras el permiso sigue abierto se guarda. Responder antes deja el SDP en recvonly
 // y, cuando la cámara aparece, ya no se renegocia: esa persona nunca envía su video.
+// Si la conexión falla o las pistas llegan cuando el par ya negoció, se cierra ese par y se ofrece de nuevo.
+// La otra persona, si no puede aplicar esa oferta sobre el par viejo, lo descarta y responde con uno nuevo.
 export function useVideo({ socket, salaId, uid, participantes, conectada, ice }: Opciones) {
   const [fase, setFase] = useState<FaseVideo>('pidiendo')
   const [local, setLocal] = useState<MediaStream | null>(null)
@@ -51,11 +54,15 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
   const [intento, setIntento] = useState(0)
   const [espera, setEspera] = useState(false)
   const [revision, setRevision] = useState(0)
+  const [rehacer, setRehacer] = useState(0)
   const pares = useRef(new Map<string, Par>())
   const localRef = useRef<MediaStream | null>(null)
   const faseRef = useRef<FaseVideo>('pidiendo')
   const ofertasPendientes = useRef(new Map<string, DescripcionRtc>())
   const candidatosPendientes = useRef(new Map<string, CandidatoRtc[]>())
+  const forzarOferta = useRef(new Set<string>())
+  const reinicios = useRef(new Map<string, number>())
+  const reiniciando = useRef(new Set<string>())
   const iceRef = useRef<ServidorIce[]>(STUN_PUBLICO)
   const mediosRef = useRef(medios)
   const puedePedir = typeof navigator.mediaDevices?.getUserMedia === 'function'
@@ -94,7 +101,15 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
       setRemotos((actual) => new Map(actual).set(otro, flujo))
     }
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed') setFallo(true)
+      if (pares.current.get(otro)?.pc !== pc) return
+      if (pc.connectionState === 'connected') {
+        reinicios.current.delete(otro)
+        forzarOferta.current.delete(otro)
+        const otroFallo = [...pares.current.values()].some((item) => item.pc.connectionState === 'failed')
+        if (!otroFallo) setFallo(false)
+        return
+      }
+      if (pc.connectionState === 'failed') reiniciar(otro)
     }
     const stream = localRef.current
     if (stream) {
@@ -104,12 +119,35 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
     return par
   }
 
-  function engancharPistas(par: Par) {
-    const stream = localRef.current
-    if (!stream) return
-    for (const pista of stream.getTracks()) {
-      if (!par.pc.getSenders().some((emisor) => emisor.track === pista)) par.pc.addTrack(pista, stream)
+  function reiniciar(otro: string) {
+    if (reiniciando.current.has(otro)) return
+    const veces = reinicios.current.get(otro) ?? 0
+    if (veces >= REINICIOS_MAXIMOS) {
+      setFallo(true)
+      return
     }
+    reiniciando.current.add(otro)
+    reinicios.current.set(otro, veces + 1)
+    forzarOferta.current.add(otro)
+    queueMicrotask(() => {
+      reiniciando.current.delete(otro)
+      cerrarPar(otro)
+      setFallo(false)
+      setRehacer((valor) => valor + 1)
+    })
+  }
+
+  function engancharPistas(par: Par, otro: string): boolean {
+    const stream = localRef.current
+    if (!stream) return true
+    const faltan = stream.getTracks().filter((pista) => pista.readyState === 'live' && !par.pc.getSenders().some((emisor) => emisor.track === pista))
+    if (faltan.length === 0) return true
+    if (par.pc.remoteDescription || par.pc.localDescription) {
+      reiniciar(otro)
+      return false
+    }
+    for (const pista of faltan) par.pc.addTrack(pista, stream)
+    return true
   }
 
   async function ofrecer(otro: string, par: Par) {
@@ -125,9 +163,9 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
     }
   }
 
-  async function recibirDescripcion(de: string, descripcion: DescripcionRtc) {
+  async function recibirDescripcion(de: string, descripcion: DescripcionRtc, reintento = false) {
     const par = asegurarPar(de)
-    engancharPistas(par)
+    if (!engancharPistas(par, de)) return
     const educado = uid > de
     const choque = descripcion.type === 'offer' && (par.ofreciendo || par.pc.signalingState !== 'stable')
     par.ignorarOferta = !educado && choque
@@ -148,6 +186,11 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
       socket.current?.emit(EVENTOS.respuesta, { salaId, para: de, descripcion: par.pc.localDescription })
     } catch (error) {
       par.respondiendo = false
+      if (!reintento) {
+        cerrarPar(de)
+        await recibirDescripcion(de, descripcion, true)
+        return
+      }
       throw error
     }
   }
@@ -298,15 +341,15 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
     const yoTengo = Boolean(stream && stream.getTracks().length > 0)
     for (const otro of presentes) {
       const par = asegurarPar(otro)
-      engancharPistas(par)
+      if (!engancharPistas(par, otro)) continue
       const ajenos = mediosRef.current.get(otro)
       const sinMediosAjenos = Boolean(ajenos && !ajenos.camara && !ajenos.microfono)
-      const ofrecerAhora = permisoResuelto && yoTengo && (uid < otro || sinMediosAjenos || espera)
+      const ofrecerAhora = permisoResuelto && yoTengo && (forzarOferta.current.has(otro) || uid < otro || sinMediosAjenos || espera)
       if (ofrecerAhora) void ofrecer(otro, par)
     }
     // Las funciones leen los refs de esta renderización. No deben rehacer la malla por sí solas.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [participantes, local, socket, uid, medios, espera, fase, puedePedir])
+  }, [participantes, local, socket, uid, medios, espera, fase, puedePedir, rehacer])
 
   useEffect(() => {
     const actuales = pares.current
@@ -336,6 +379,10 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
   }
 
   function reintentar() {
+    for (const persona of participantes) {
+      if (persona.uid !== uid) forzarOferta.current.add(persona.uid)
+    }
+    reinicios.current.clear()
     for (const par of pares.current.values()) par.pc.close()
     pares.current.clear()
     ofertasPendientes.current.clear()
