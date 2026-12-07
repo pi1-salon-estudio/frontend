@@ -1,8 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import type { ResultadoEnvio } from '../../sala/use-sala-en-vivo.ts'
-import { btnPrimario } from '../../estilos.ts'
 import { LARGO_MAXIMO_MENSAJE } from '../../tiempo-real/contrato.ts'
-import { Campo } from '../Campo.tsx'
 
 type EscribirMensajeProps = {
   deshabilitado: boolean
@@ -37,30 +35,46 @@ export function EscribirMensaje({ deshabilitado, enviar }: EscribirMensajeProps)
     setFoco((n) => n + 1)
   }
 
+  const errorId = error ? 'mensaje-error' : undefined
+
   return (
-    <form noValidate onSubmit={(evento) => void alEnviar(evento)} className="border-t border-linea px-4 pb-4 md:px-6">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <Campo
-            id="mensaje"
-            etiqueta="Escribe un mensaje"
-            valor={texto}
-            error={error}
-            deshabilitado={deshabilitado}
-            autoComplete="off"
-            maxLength={LARGO_MAXIMO_MENSAJE}
-            onChange={(valor) => {
-              setTexto(valor)
-              setError('')
-            }}
-          />
-        </div>
-        <button type="submit" disabled={deshabilitado || enviando} className={`${btnPrimario} mt-[46px]`}>
+    <form noValidate onSubmit={(evento) => void alEnviar(evento)} className="border-t border-[#e5e5e5] px-3 py-3">
+      <label htmlFor="mensaje" className="sr-only">
+        Escribe un mensaje
+      </label>
+      <div className="flex items-center gap-2">
+        <input
+          id="mensaje"
+          name="mensaje"
+          type="text"
+          value={texto}
+          disabled={deshabilitado}
+          autoComplete="off"
+          maxLength={LARGO_MAXIMO_MENSAJE}
+          placeholder="Enviar un mensaje"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={errorId}
+          onChange={(evento) => {
+            setTexto(evento.target.value)
+            setError('')
+          }}
+          className={`h-11 min-w-0 flex-1 rounded-full bg-[#f1f3f4] px-4 text-[15px] text-[#202124] placeholder:text-[#5f6368] disabled:opacity-60 ${error ? 'border-2 border-aviso' : 'border border-transparent'}`}
+        />
+        <button
+          type="submit"
+          disabled={deshabilitado || enviando}
+          className="inline-flex h-11 shrink-0 items-center justify-center rounded-full bg-pino px-4 text-sm font-semibold text-white disabled:opacity-60"
+        >
           {enviando ? 'Enviando…' : 'Enviar'}
         </button>
       </div>
+      {error && (
+        <p id={errorId} className="mt-1.5 px-2 text-xs leading-4 text-aviso">
+          {error}
+        </p>
+      )}
       {texto.length >= AVISO_LARGO && (
-        <p className="mt-1.5 text-xs leading-4 text-piedra">
+        <p className="mt-1.5 px-2 text-xs leading-4 text-[#5f6368]">
           {texto.length} de {LARGO_MAXIMO_MENSAJE} caracteres.
         </p>
       )}

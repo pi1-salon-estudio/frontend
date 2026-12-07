@@ -78,7 +78,7 @@ export function ListaMensajes({
   }, [primero?.id])
 
   return (
-    <div className="relative">
+    <div className="relative h-full min-h-0">
       <div
         ref={caja}
         onScroll={alDesplazar}
@@ -87,7 +87,7 @@ export function ListaMensajes({
         tabIndex={0}
         role="region"
         aria-label="Mensajes"
-        className="h-[420px] overflow-y-auto px-4 py-4 md:h-[440px]"
+        className="h-full min-h-[180px] overflow-y-auto px-4 py-4"
       >
         {estado === 'cargando' && (
           <p className="flex h-full items-center justify-center text-[15px] text-piedra">Cargando mensajes…</p>
@@ -125,14 +125,16 @@ export function ListaMensajes({
               {mensajes.map((m) => {
                 const mio = m.autorUid === uid
                 return (
-                  <li key={m.id} className={`rounded-lg px-3.5 py-2.5 ${mio ? 'bg-activo' : ''}`}>
-                    <p className="flex flex-wrap items-baseline gap-x-2">
-                      <span className="text-sm font-semibold">{mio ? 'Tú' : m.nombreUsuario}</span>
-                      <time dateTime={m.creadoEn} className="text-[13px] text-piedra">
-                        {formatoHora(m.creadoEn)}
-                      </time>
-                    </p>
-                    <p className="text-[15px] leading-[22px] break-words whitespace-pre-wrap">{m.texto}</p>
+                  <li key={m.id} className={`flex ${mio ? 'justify-end' : 'justify-start'}`}>
+                    <div className={`max-w-[85%] rounded-2xl px-3.5 py-2 ${mio ? 'rounded-br-md bg-[#dbeafe]' : 'rounded-bl-md bg-[#f1f3f4]'}`}>
+                      <p className="flex flex-wrap items-baseline gap-x-2">
+                        <span className="text-sm font-semibold">{mio ? 'Tú' : m.nombreUsuario}</span>
+                        <time dateTime={m.creadoEn} className="text-[13px] text-[#5f6368]">
+                          {formatoHora(m.creadoEn)}
+                        </time>
+                      </p>
+                      <p className="text-[15px] leading-[22px] break-words whitespace-pre-wrap">{m.texto}</p>
+                    </div>
                   </li>
                 )
               })}
