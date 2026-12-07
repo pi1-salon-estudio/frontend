@@ -4,9 +4,10 @@ import { btnSecundario } from '../estilos.ts'
 type CopiarIdProps = {
   valor: string
   enLinea?: boolean
+  compacto?: boolean
 }
 
-export function CopiarId({ valor, enLinea = false }: CopiarIdProps) {
+export function CopiarId({ valor, enLinea = false, compacto = false }: CopiarIdProps) {
   const [aviso, setAviso] = useState('')
   const [error, setError] = useState(false)
 
@@ -28,7 +29,7 @@ export function CopiarId({ valor, enLinea = false }: CopiarIdProps) {
   }
 
   return (
-    <div className="mt-3">
+    <div className={compacto ? '' : 'mt-3'}>
       <div className={enLinea ? 'flex flex-wrap items-center gap-3' : ''}>
         <p className="break-all text-[15px]">
           <span className="font-semibold">ID </span>
@@ -38,7 +39,7 @@ export function CopiarId({ valor, enLinea = false }: CopiarIdProps) {
           Copiar ID
         </button>
       </div>
-      <p aria-live="polite" className={error ? 'mt-2 text-sm text-aviso' : 'mt-2 text-sm text-exito'}>
+      <p aria-live="polite" className={error ? 'mt-2 text-sm text-aviso' : compacto ? 'mt-2 text-sm text-emerald-300' : 'mt-2 text-sm text-exito'}>
         {aviso}
       </p>
     </div>

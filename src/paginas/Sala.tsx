@@ -9,7 +9,7 @@ import { EliminarSala } from '../componentes/sala/EliminarSala.tsx'
 import { EscribirMensaje } from '../componentes/sala/EscribirMensaje.tsx'
 import { ListaMensajes } from '../componentes/sala/ListaMensajes.tsx'
 import { Participantes } from '../componentes/sala/Participantes.tsx'
-import { Cuadricula } from '../componentes/sala/Cuadricula.tsx'
+import { Cuadricula, type PanelLateral } from '../componentes/sala/Cuadricula.tsx'
 import { btnPeligro, btnPrimario, btnSecundario, tituloPagina } from '../estilos.ts'
 import { tokenActual } from '../firebase/ingresar.ts'
 import { useHistorial } from '../sala/use-historial.ts'
@@ -51,20 +51,22 @@ export function Sala() {
 
   // Solo estos estados van en región viva. El chat no: ver decisión 8.
   return (
-    <div aria-live="polite" aria-busy={fase === 'cargando'}>
-      <h1 className={tituloPagina}>Sala</h1>
-      {fase === 'error' ? (
-        <>
-          <p className="mt-3 text-aviso">{mensaje}</p>
-          <p className="mt-4">
-            <Link to="/panel" className={`${btnPrimario} mt-4`}>
-              Volver al panel
-            </Link>
-          </p>
-        </>
-      ) : (
-        <p className="mt-3">Abriendo la sala.</p>
-      )}
+    <div className="flex min-h-dvh items-center justify-center bg-[#202124] px-6">
+      <div aria-live="polite" aria-busy={fase === 'cargando'} className="w-full max-w-md rounded-3xl bg-white p-8 text-[#0f172a]">
+        <h1 className={tituloPagina}>Sala</h1>
+        {fase === 'error' ? (
+          <>
+            <p className="mt-3 text-aviso">{mensaje}</p>
+            <p className="mt-4">
+              <Link to="/panel" className={`${btnPrimario} mt-4`}>
+                Volver al panel
+              </Link>
+            </p>
+          </>
+        ) : (
+          <p className="mt-3">Abriendo la sala.</p>
+        )}
+      </div>
     </div>
   )
 }
@@ -79,6 +81,7 @@ function SalaAbierta({ sala, uid, onCambio }: SalaAbiertaProps) {
   const navigate = useNavigate()
   const [dialogo, setDialogo] = useState<'editar' | 'eliminar' | null>(null)
   const [estadoNombre, setEstadoNombre] = useState('')
+  const [panel, setPanel] = useState<PanelLateral>('chat')
 
   // US-07 «Eliminación con participantes conectados»: el invitado vuelve al panel con un aviso.
   // El anfitrión no: él ya va al panel desde el diálogo de eliminar.
@@ -105,83 +108,92 @@ function SalaAbierta({ sala, uid, onCambio }: SalaAbiertaProps) {
 
   if (vivo.conexion === 'no-existe') {
     return (
-      <div aria-live="polite">
-        <h1 className={tituloPagina}>Sala</h1>
-        <p className="mt-3 text-aviso">Esta sala ya no existe. Puede que la hayan eliminado.</p>
-        <p className="mt-4">
-          <Link to="/panel" className={btnPrimario}>
-            Volver al panel
-          </Link>
-        </p>
+      <div className="flex min-h-dvh items-center justify-center bg-[#202124] px-6">
+        <div aria-live="polite" className="w-full max-w-md rounded-3xl bg-white p-8 text-[#0f172a]">
+          <h1 className={tituloPagina}>Sala</h1>
+          <p className="mt-3 text-aviso">Esta sala ya no existe. Puede que la hayan eliminado.</p>
+          <p className="mt-4">
+            <Link to="/panel" className={btnPrimario}>
+              Volver al panel
+            </Link>
+          </p>
+        </div>
       </div>
     )
   }
 
   return (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className={tituloPagina}>{sala.nombre}</h1>
-        {/* Decisión 4: siempre a la vista. Al salir, el socket avisa al servidor y deja la lista de participantes. */}
-        <button type="button" onClick={() => navigate('/panel')} className={btnSecundario}>
-          Salir de la sala
-        </button>
+    <div className="flex h-dvh min-h-0 flex-col bg-[#202124] text-white">
+      <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3">
+        <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{sala.nombre}</h1>
+        <p className="text-sm text-white/80">{sala.esAnfitrion ? 'Anfitrión' : 'En la sala'}</p>
+        {sala.esAnfitrion && (
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setDialogo('editar')} className="rounded-full bg-white/10 px-3 py-2 text-sm font-semibold">
+              Editar nombre
+            </button>
+            <button type="button" onClick={() => setDialogo('eliminar')} className={btnPeligro}>
+              Eliminar sala
+            </button>
+          </div>
+        )}
+      </header>
+      <div className="px-4 pt-2">
+        <CopiarId valor={sala.id} enLinea compacto />
+        <div aria-live="polite">{estadoNombre && <p className="mt-1 text-sm font-semibold text-emerald-300">{estadoNombre}</p>}</div>
       </div>
-      <p className="mt-3 text-base text-piedra">
-        {sala.esAnfitrion ? 'Eres el anfitrión de esta sala.' : 'Entraste a esta sala.'}
-      </p>
-      <div aria-live="polite">
-        {estadoNombre && <p className="mt-1 text-[15px] font-semibold text-exito">{estadoNombre}</p>}
-      </div>
-      <CopiarId valor={sala.id} enLinea />
-      {sala.esAnfitrion && (
-        <div className="mt-2 flex flex-wrap gap-3">
-          <button type="button" onClick={() => setDialogo('editar')} className={btnSecundario}>
-            Editar nombre
-          </button>
-          <button type="button" onClick={() => setDialogo('eliminar')} className={btnPeligro}>
-            Eliminar sala
-          </button>
-        </div>
-      )}
-      <div aria-live="polite">
+      <div aria-live="polite" className="px-3">
         <AvisoConexion conexion={vivo.conexion} reintentar={vivo.reintentar} />
       </div>
-      {/* El video queda en la misma página que el chat. No hay una ventana flotante. */}
-      <Cuadricula
-        participantes={vivo.participantes}
-        uid={uid}
-        local={video.local}
-        remotos={video.remotos}
-        medios={video.medios}
-        fase={video.fase}
-        fallo={video.fallo}
-        onReintentar={video.reintentar}
-        onAlternarCamara={video.alternarCamara}
-        onAlternarMicrofono={video.alternarMicrofono}
-      />
-      <div className="mt-6 flex flex-col gap-4 md:flex-row md:items-start md:gap-6">
-        <section
-          aria-labelledby="titulo-chat"
-          className="order-2 min-w-0 flex-1 overflow-hidden rounded-lg border border-linea bg-papel md:order-1"
-        >
-          <h2 id="titulo-chat" className="border-b border-linea px-6 py-4 text-lg leading-[26px] font-semibold">
-            Chat
-          </h2>
-          <ListaMensajes
-            mensajes={vivo.mensajes}
-            uid={uid}
-            estado={historial.fase}
-            onReintentar={historial.reintentar}
-            hayMas={historial.hayMas}
-            cargandoAnteriores={historial.cargandoAnteriores}
-            errorAnteriores={historial.errorAnteriores}
-            onCargarAnteriores={() => void historial.cargarAnteriores()}
-          />
-          <EscribirMensaje deshabilitado={vivo.conexion !== 'conectada'} enviar={vivo.enviar} />
-        </section>
-        <div className="order-1 md:order-2">
-          <Participantes participantes={vivo.participantes} uid={uid} />
-        </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-2 px-3 pb-2 md:flex-row">
+        <Cuadricula
+          participantes={vivo.participantes}
+          uid={uid}
+          local={video.local}
+          remotos={video.remotos}
+          medios={video.medios}
+          fase={video.fase}
+          fallo={video.fallo}
+          panel={panel}
+          onReintentar={video.reintentar}
+          onAlternarCamara={video.alternarCamara}
+          onAlternarMicrofono={video.alternarMicrofono}
+          onPanel={setPanel}
+          onSalir={() => navigate('/panel')}
+        />
+        {panel && (
+          <aside className="flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-2xl bg-white text-[#202124] shadow-xl md:w-[380px] md:flex-none">
+            <div className="flex h-14 shrink-0 items-center justify-between border-b border-[#e5e5e5] px-4">
+              <h2 id={panel === 'chat' ? 'titulo-chat' : 'titulo-participantes'} className="text-lg font-semibold">
+                {panel === 'chat' ? 'Chat' : `Personas (${vivo.participantes.length})`}
+              </h2>
+              <button type="button" onClick={() => setPanel(null)} className="inline-flex size-11 items-center justify-center rounded-full text-2xl leading-none" aria-label="Cerrar panel">
+                ×
+              </button>
+            </div>
+            {panel === 'chat' ? (
+              <section aria-labelledby="titulo-chat" className="flex min-h-0 flex-1 flex-col">
+                <div className="min-h-0 flex-1">
+                  <ListaMensajes
+                    mensajes={vivo.mensajes}
+                    uid={uid}
+                    estado={historial.fase}
+                    onReintentar={historial.reintentar}
+                    hayMas={historial.hayMas}
+                    cargandoAnteriores={historial.cargandoAnteriores}
+                    errorAnteriores={historial.errorAnteriores}
+                    onCargarAnteriores={() => void historial.cargarAnteriores()}
+                  />
+                </div>
+                <EscribirMensaje deshabilitado={vivo.conexion !== 'conectada'} enviar={vivo.enviar} />
+              </section>
+            ) : (
+              <section aria-labelledby="titulo-participantes" className="flex min-h-0 flex-1 flex-col">
+                <Participantes participantes={vivo.participantes} uid={uid} enPanel />
+              </section>
+            )}
+          </aside>
+        )}
       </div>
       {/* Decisión 8: anuncios de mensajes de otros y de entradas y salidas, sin mover el foco. */}
       <p aria-live="polite" className="sr-only">
@@ -208,7 +220,7 @@ function SalaAbierta({ sala, uid, onCambio }: SalaAbiertaProps) {
           />
         </>
       )}
-    </>
+    </div>
   )
 }
 

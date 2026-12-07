@@ -198,14 +198,15 @@ export function Panel() {
             <p className={cuentaCreada ? 'mt-3 text-piedra' : textoSecundario}>
               Hola, {perfil.nombres}. Tu nombre de usuario es {perfil.nombreUsuario}.
             </p>
-            <section className="mt-8" aria-labelledby="titulo-unirse">
+            <div className="mt-8 grid items-start gap-6 lg:grid-cols-2">
+            <section className={tarjeta} aria-labelledby="titulo-unirse">
               <h2 id="titulo-unirse" className="text-xl leading-7 font-semibold">
                 Unirse a una sala
               </h2>
               <p className="mt-1 text-[15px] leading-[22px] text-piedra">
                 Entra a la sala de tu grupo con el ID que te compartieron.
               </p>
-              <form className="max-w-[520px]" noValidate onSubmit={(evento) => void unirse(evento)}>
+              <form noValidate onSubmit={(evento) => void unirse(evento)}>
                 <Campo
                   id="idSala"
                   etiqueta="ID de la sala"
@@ -223,11 +224,11 @@ export function Panel() {
                 </button>
               </form>
             </section>
-            <section className="mt-10" aria-labelledby="titulo-salas">
+            <section className={tarjeta} aria-labelledby="titulo-salas">
               <h2 id="titulo-salas" className="text-xl leading-7 font-semibold">
                 Tus salas
               </h2>
-              <form className="mt-4 max-w-[520px]" noValidate onSubmit={(evento) => void crear(evento)}>
+              <form className="mt-4" noValidate onSubmit={(evento) => void crear(evento)}>
                 <Campo
                   id="nombre"
                   etiqueta="Nombre de la sala"
@@ -266,7 +267,7 @@ export function Panel() {
                   </>
                 )}
                 {faseSalas === 'lista' && salas?.length === 0 && (
-                  <div className={`${tarjeta} flex flex-col items-center text-center`}>
+                  <div className="mt-2 flex flex-col items-center rounded-2xl border border-[#dbeafe] bg-[#f8fbff] px-6 py-6 text-center">
                     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="text-pino">
                       <rect x="3" y="4" width="18" height="12" rx="2" stroke="currentColor" strokeWidth="1.75" />
                       <path d="M8 20h8M12 16v4" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
@@ -280,7 +281,7 @@ export function Panel() {
                 {faseSalas === 'lista' && salas && salas.length > 0 && (
                   <ul className="mt-2 flex flex-col gap-4">
                     {salas.map((sala) => (
-                      <li key={sala.id} className={tarjeta}>
+                      <li key={sala.id} className="rounded-2xl border border-[#dbeafe] bg-[#f8fbff] px-5 py-4">
                         <Link to={`/salas/${sala.id}`} className="text-lg font-semibold text-tinta underline">
                           {sala.nombre}
                         </Link>
@@ -291,6 +292,7 @@ export function Panel() {
                 )}
               </div>
             </section>
+            </div>
           </>
         )}
         {estado.tipo === 'lista' && !estado.perfil && (
