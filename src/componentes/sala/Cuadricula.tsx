@@ -18,9 +18,14 @@ type CuadriculaProps = {
   fallo: boolean
   panel: PanelLateral
   salidaId: string
+  revision: number
+  estadoPropio: MediosDePersona
+  puedeCompartir: boolean
+  avisoPantalla: string
   onReintentar: () => void
   onAlternarCamara: () => void
   onAlternarMicrofono: () => void
+  onCompartir: () => void
   onPanel: (panel: PanelLateral) => void
   onSalir: () => void
 }
@@ -35,27 +40,43 @@ function claseAvatar(id: string): string {
   return AVATARES.find((avatar) => avatar.id === id)?.clase ?? AVATARES[0].clase
 }
 
-function mediosDe(
-  persona: Participante,
-  localUid: string,
-  fase: FaseVideo,
-  stream: MediaStream | null,
-  medios: Map<string, MediosDePersona>,
-): MediosDePersona {
-  if (persona.uid === localUid) {
-    return fase === 'listo' ? { camara: pistaEncendida(stream, 'video'), microfono: pistaEncendida(stream, 'audio') } : { camara: false, microfono: false }
-  }
+function mediosDe(persona: Participante, stream: MediaStream | null, medios: Map<string, MediosDePersona>): MediosDePersona {
   const aviso = medios.get(persona.uid)
   if (aviso) return aviso
-  return { camara: enVivo(stream, 'video'), microfono: enVivo(stream, 'audio') }
+  return { camara: enVivo(stream, 'video'), microfono: enVivo(stream, 'audio'), presentando: false }
 }
 
 function enVivo(stream: MediaStream | null, tipo: 'audio' | 'video'): boolean {
   return Boolean(stream?.getTracks().some((pista) => pista.kind === tipo && pista.readyState === 'live' && pista.enabled && !pista.muted))
 }
 
-function pistaEncendida(stream: MediaStream | null, tipo: 'audio' | 'video'): boolean {
-  return Boolean(stream?.getTracks().some((pista) => pista.kind === tipo && pista.readyState === 'live' && pista.enabled))
+function anuncioDeMedios(
+  antes: Map<string, MediosDePersona>,
+  ahora: Map<string, MediosDePersona>,
+  participantes: Participante[],
+  uid: string,
+): string {
+  const partes: string[] = []
+  for (const persona of participantes) {
+    if (persona.uid === uid) continue
+    const estado = ahora.get(persona.uid)
+    const previo = antes.get(persona.uid)
+    if (!estado) continue
+    if (!previo) {
+      if (estado.presentando) partes.push(`${persona.nombreUsuario} está presentando.`)
+      continue
+    }
+    if (previo.presentando !== estado.presentando) {
+      partes.push(estado.presentando ? `${persona.nombreUsuario} empezó a presentar.` : `${persona.nombreUsuario} dejó de presentar.`)
+    }
+    if (previo.microfono !== estado.microfono) {
+      partes.push(estado.microfono ? `${persona.nombreUsuario} encendió el micrófono.` : `${persona.nombreUsuario} apagó el micrófono.`)
+    }
+    if (previo.camara !== estado.camara) {
+      partes.push(estado.camara ? `${persona.nombreUsuario} encendió la cámara.` : `${persona.nombreUsuario} apagó la cámara.`)
+    }
+  }
+  return partes.join(' ')
 }
 
 function tienePista(stream: MediaStream | null, tipo: 'audio' | 'video'): boolean {
@@ -65,7 +86,8 @@ function tienePista(stream: MediaStream | null, tipo: 'audio' | 'video'): boolea
 function etiqueta(nombre: string, propio: boolean, mediosPersona: MediosDePersona): string {
   const microfono = mediosPersona.microfono ? 'micrófono encendido' : 'micrófono apagado'
   const camara = mediosPersona.camara ? 'cámara encendida' : 'cámara apagada'
-  return propio ? `Tu video, ${microfono}, ${camara}` : `Video de ${nombre}, ${microfono}, ${camara}`
+  const presenta = mediosPersona.presentando ? (propio ? ' Estás presentando.' : ' Está presentando.') : ''
+  return propio ? `Tu video, ${microfono}, ${camara}.${presenta}` : `Video de ${nombre}, ${microfono}, ${camara}.${presenta}`
 }
 
 export function Cuadricula({
@@ -78,9 +100,14 @@ export function Cuadricula({
   fallo,
   panel,
   salidaId,
+  revision,
+  estadoPropio,
+  puedeCompartir,
+  avisoPantalla,
   onReintentar,
   onAlternarCamara,
   onAlternarMicrofono,
+  onCompartir,
   onPanel,
   onSalir,
 }: CuadriculaProps) {
@@ -98,11 +125,21 @@ export function Cuadricula({
     })
   }
 
-  const propio = participantes.find((persona) => persona.uid === uid)
-  const streamPropio = local
-  const estadoPropio = propio ? mediosDe(propio, uid, fase, streamPropio, medios) : { camara: false, microfono: false }
   const hayAudio = fase === 'listo' && tienePista(local, 'audio')
   const hayVideo = fase === 'listo' && tienePista(local, 'video')
+  const [fotoMedios, setFotoMedios] = useState(medios)
+  const [anuncioRemoto, setAnuncioRemoto] = useState('')
+  const [presentandoVisto, setPresentandoVisto] = useState(estadoPropio.presentando)
+  const [anuncioPropio, setAnuncioPropio] = useState('')
+  if (fotoMedios !== medios) {
+    const texto = anuncioDeMedios(fotoMedios, medios, participantes, uid)
+    setFotoMedios(medios)
+    if (texto) setAnuncioRemoto(texto)
+  }
+  if (presentandoVisto !== estadoPropio.presentando) {
+    setPresentandoVisto(estadoPropio.presentando)
+    setAnuncioPropio(estadoPropio.presentando ? 'Empezaste a presentar.' : 'Dejaste de presentar.')
+  }
 
   function alternarPanel(destino: 'chat' | 'personas' | 'audio') {
     onPanel(panel === destino ? null : destino)
@@ -139,56 +176,23 @@ export function Cuadricula({
           Volver a intentar
         </button>
       )}
-      <div className={`mt-3 grid min-h-0 flex-1 auto-rows-fr gap-3 ${columnas(Math.max(cantidad, 1))} ${solo ? 'mx-auto w-full max-w-5xl' : ''}`}>
-        {participantes.map((persona) => {
-          const esPropio = persona.uid === uid
-          const stream = esPropio ? local : (remotos.get(persona.uid) ?? null)
-          const estado = mediosDe(persona, uid, fase, stream, medios)
-          const silenciado = silenciados.has(persona.uid)
-          const volumenPersona = esPropio || silenciado ? 0 : volumen
-          return (
-            <article
-              key={persona.uid}
-              aria-label={etiqueta(persona.nombreUsuario, esPropio, estado)}
-              className="relative h-full min-h-[140px] overflow-hidden rounded-2xl bg-[#3c4043] text-white"
-            >
-              {stream && estado.camara ? (
-                <Video
-                  stream={stream}
-                  muted={esPropio}
-                  volumen={volumenPersona}
-                  salidaId={esPropio ? '' : salidaId}
-                  className={`h-full w-full object-cover ${esPropio ? '-scale-x-100' : ''}`}
-                />
-              ) : (
-                <span aria-hidden="true" className={`absolute top-1/2 left-1/2 size-20 -translate-x-1/2 -translate-y-1/2 rounded-full ${claseAvatar(persona.avatar)}`} />
-              )}
-              {stream && !estado.camara && (
-                <Video stream={stream} muted={esPropio} volumen={volumenPersona} salidaId={esPropio ? '' : salidaId} className="sr-only" />
-              )}
-              {!esPropio && (
-                <span className="absolute top-3 right-3 z-10">
-                  <ConNombre nombre={silenciado ? `Activar el audio de ${persona.nombreUsuario}` : `Silenciar a ${persona.nombreUsuario}`} arriba={false}>
-                    <button
-                      type="button"
-                      onClick={() => alternarSilencio(persona.uid)}
-                      aria-pressed={silenciado}
-                      aria-label={silenciado ? `Activar el audio de ${persona.nombreUsuario}` : `Silenciar a ${persona.nombreUsuario}`}
-                      className={`inline-flex size-11 items-center justify-center rounded-full ${silenciado ? 'bg-[#c5221f] text-white' : 'bg-black/55 text-white'}`}
-                    >
-                      {silenciado ? <IconoAudio /> : <IconoAudioOff />}
-                    </button>
-                  </ConNombre>
-                </span>
-              )}
-              <p className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-md bg-black/60 px-2.5 py-1 text-sm">
-                {!estado.microfono && <IconoAudioOff />}
-                <span>{esPropio ? 'Tú' : persona.nombreUsuario}</span>
-              </p>
-            </article>
-          )
-        })}
-      </div>
+      <p aria-live="polite" className="sr-only">
+        {anuncioRemoto} {anuncioPropio}
+      </p>
+      <ZonaVideos
+        participantes={participantes}
+        uid={uid}
+        local={local}
+        remotos={remotos}
+        medios={medios}
+        estadoPropio={estadoPropio}
+        salidaId={salidaId}
+        revision={revision}
+        silenciados={silenciados}
+        volumen={volumen}
+        solo={solo}
+        onSilencio={alternarSilencio}
+      />
       <div className="flex shrink-0 flex-wrap items-center justify-center gap-3 py-3">
         {cantidad > 1 && (
           <label className="flex items-center gap-2 text-xs text-white" htmlFor="volumen-demas">
@@ -207,7 +211,7 @@ export function Cuadricula({
         )}
         {hayAudio && (
           <BotonCircular
-            etiqueta={estadoPropio.microfono ? 'Apagar micrófono' : 'Prender micrófono'}
+            etiqueta={estadoPropio.microfono ? 'Micrófono encendido' : 'Micrófono apagado'}
             presionado={estadoPropio.microfono}
             peligro={!estadoPropio.microfono}
             onClick={onAlternarMicrofono}
@@ -217,13 +221,32 @@ export function Cuadricula({
         )}
         {hayVideo && (
           <BotonCircular
-            etiqueta={estadoPropio.camara ? 'Apagar cámara' : 'Prender cámara'}
+            etiqueta={estadoPropio.camara ? 'Cámara encendida' : 'Cámara apagada'}
             presionado={estadoPropio.camara}
             peligro={!estadoPropio.camara}
             onClick={onAlternarCamara}
           >
             {estadoPropio.camara ? <IconoVideo /> : <IconoVideoOff />}
           </BotonCircular>
+        )}
+        <BotonCircular
+          etiqueta={
+            puedeCompartir
+              ? estadoPropio.presentando
+                ? 'Estás presentando. Dejar de presentar'
+                : 'Compartir pantalla'
+              : 'Compartir pantalla no está disponible en este navegador'
+          }
+          presionado={estadoPropio.presentando}
+          activo={estadoPropio.presentando}
+          onClick={onCompartir}
+        >
+          <IconoPantalla />
+        </BotonCircular>
+        {avisoPantalla && (
+          <p role="status" className="w-full text-center text-sm text-white">
+            {avisoPantalla}
+          </p>
         )}
         <BotonCircular etiqueta="Salir de la sala" peligro onClick={onSalir}>
           <IconoSalir />
@@ -254,6 +277,108 @@ export function Cuadricula({
         </BotonCircular>
       </div>
     </section>
+  )
+}
+
+function ZonaVideos({
+  participantes,
+  uid,
+  local,
+  remotos,
+  medios,
+  estadoPropio,
+  salidaId,
+  revision,
+  silenciados,
+  volumen,
+  solo,
+  onSilencio,
+}: {
+  participantes: Participante[]
+  uid: string
+  local: MediaStream | null
+  remotos: Map<string, MediaStream>
+  medios: Map<string, MediosDePersona>
+  estadoPropio: MediosDePersona
+  salidaId: string
+  revision: number
+  silenciados: Set<string>
+  volumen: number
+  solo: boolean
+  onSilencio: (id: string) => void
+}) {
+  function baldosa(persona: Participante, compacto: boolean) {
+    const esPropio = persona.uid === uid
+    const stream = esPropio ? local : (remotos.get(persona.uid) ?? null)
+    const estado = esPropio ? estadoPropio : mediosDe(persona, stream, medios)
+    const muestra = Boolean(stream && (estado.presentando || estado.camara))
+    const silenciado = silenciados.has(persona.uid)
+    const volumenPersona = esPropio || silenciado ? 0 : volumen
+    const marco = compacto ? 'h-full w-48 shrink-0' : 'h-full min-h-[140px]'
+    return (
+      <article
+        key={persona.uid}
+        aria-label={etiqueta(persona.nombreUsuario, esPropio, estado)}
+        className={`relative overflow-hidden rounded-2xl bg-[#3c4043] text-white ${marco}`}
+      >
+        {muestra && stream ? (
+          <Video
+            stream={stream}
+            muted={esPropio}
+            volumen={volumenPersona}
+            salidaId={esPropio ? '' : salidaId}
+            marca={esPropio ? revision : 0}
+            className={`h-full w-full ${estado.presentando ? 'bg-black object-contain' : 'object-cover'} ${esPropio && !estado.presentando ? '-scale-x-100' : ''}`}
+          />
+        ) : (
+          <span aria-hidden="true" className={`absolute top-1/2 left-1/2 size-20 -translate-x-1/2 -translate-y-1/2 rounded-full ${claseAvatar(persona.avatar)}`} />
+        )}
+        {stream && !muestra && (
+          <Video stream={stream} muted={esPropio} volumen={volumenPersona} salidaId={esPropio ? '' : salidaId} marca={0} className="sr-only" />
+        )}
+        {estado.presentando && (
+          <p className="absolute top-3 left-3 z-10 rounded-md bg-[#1d4ed8] px-2.5 py-1 text-sm font-semibold">
+            {esPropio ? 'Estás presentando' : `${persona.nombreUsuario} está presentando`}
+          </p>
+        )}
+        {!esPropio && (
+          <span className="absolute top-3 right-3 z-10">
+            <ConNombre nombre={silenciado ? `Activar el audio de ${persona.nombreUsuario}` : `Silenciar a ${persona.nombreUsuario}`} arriba={false}>
+              <button
+                type="button"
+                onClick={() => onSilencio(persona.uid)}
+                aria-pressed={silenciado}
+                aria-label={silenciado ? `Activar el audio de ${persona.nombreUsuario}` : `Silenciar a ${persona.nombreUsuario}`}
+                className={`inline-flex size-11 items-center justify-center rounded-full ${silenciado ? 'bg-[#c5221f] text-white' : 'bg-black/55 text-white'}`}
+              >
+                {silenciado ? <IconoAudio /> : <IconoAudioOff />}
+              </button>
+            </ConNombre>
+          </span>
+        )}
+        <p className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-md bg-black/60 px-2.5 py-1 text-sm">
+          {!estado.microfono && <IconoAudioOff />}
+          {!estado.camara && <IconoVideoOff />}
+          <span>{esPropio ? 'Tú' : persona.nombreUsuario}</span>
+        </p>
+      </article>
+    )
+  }
+
+  const presentadores = participantes.filter((persona) => (persona.uid === uid ? estadoPropio.presentando : medios.get(persona.uid)?.presentando))
+  const resto = participantes.filter((persona) => !presentadores.some((otro) => otro.uid === persona.uid))
+  if (presentadores.length === 0) {
+    return (
+      <div className={`mt-3 grid min-h-0 flex-1 auto-rows-fr gap-3 ${columnas(Math.max(participantes.length, 1))} ${solo ? 'mx-auto w-full max-w-5xl' : ''}`}>
+        {participantes.map((persona) => baldosa(persona, false))}
+      </div>
+    )
+  }
+  return (
+    <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3">
+      <div className={`grid min-h-0 flex-1 auto-rows-fr gap-3 ${columnas(presentadores.length)}`}>{presentadores.map((persona) => baldosa(persona, false))}</div>
+      {resto.length > 0 && <div className="flex h-36 shrink-0 gap-3 overflow-x-auto">{resto.map((persona) => baldosa(persona, true))}</div>}
+    </div>
   )
 }
 
@@ -351,6 +476,15 @@ function IconoAjustes() {
   )
 }
 
+function IconoPantalla() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M8 20h8M12 16v4" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 function IconoPersonas() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -367,21 +501,27 @@ function Video({
   muted,
   volumen,
   salidaId,
+  marca,
   className,
 }: {
   stream: MediaStream
   muted: boolean
   volumen: number
   salidaId: string
+  marca: number
   className: string
 }) {
   const ref = useRef<HTMLVideoElement>(null)
   useEffect(() => {
     const video = ref.current
     if (!video) return
-    if (video.srcObject !== stream) video.srcObject = stream
+    video.srcObject = stream
+  }, [stream, marca])
+  useEffect(() => {
+    const video = ref.current
+    if (!video) return
     video.volume = volumen
-  }, [stream, volumen])
+  }, [volumen])
   useEffect(() => {
     const video = ref.current as (HTMLVideoElement & { setSinkId?: (id: string) => Promise<void> }) | null
     if (!video || !salidaId || typeof video.setSinkId !== 'function') return

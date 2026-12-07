@@ -100,6 +100,7 @@ function SalaAbierta({ sala, uid, onCambio }: SalaAbiertaProps) {
     participantes: vivo.participantes,
     conectada: vivo.conexion === 'conectada',
     ice: vivo.ice,
+    mediosIniciales: vivo.mediosIniciales,
   })
   const historial = useHistorial({
     salaId: sala.id,
@@ -158,9 +159,14 @@ function SalaAbierta({ sala, uid, onCambio }: SalaAbiertaProps) {
           fallo={video.fallo}
           panel={panel}
           salidaId={video.salidaId}
+          revision={video.revision}
+          estadoPropio={{ camara: video.camaraEncendida, microfono: video.microfonoEncendido, presentando: video.presentando }}
+          puedeCompartir={video.puedeCompartir}
+          avisoPantalla={video.avisoPantalla}
           onReintentar={video.reintentar}
           onAlternarCamara={video.alternarCamara}
           onAlternarMicrofono={video.alternarMicrofono}
+          onCompartir={video.compartirPantalla}
           onPanel={setPanel}
           onSalir={() => navigate('/panel')}
         />

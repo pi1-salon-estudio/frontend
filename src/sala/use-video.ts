@@ -9,13 +9,14 @@ import {
   leerSalio,
   type CandidatoRtc,
   type DescripcionRtc,
+  type MediosAnunciados,
   type Participante,
   type ServidorIce,
 } from '../tiempo-real/contrato.ts'
 
 export type FaseVideo = 'pidiendo' | 'listo' | 'denegado' | 'sin-dispositivo' | 'error'
 
-export type MediosDePersona = { camara: boolean; microfono: boolean }
+export type MediosDePersona = { camara: boolean; microfono: boolean; presentando: boolean }
 
 export type OpcionDispositivo = { id: string; etiqueta: string }
 
@@ -38,6 +39,7 @@ type Opciones = {
   participantes: Participante[]
   conectada: boolean
   ice: ServidorIce[]
+  mediosIniciales: MediosAnunciados[]
 }
 
 // US-12. El audio y el video van de navegador a navegador.
@@ -47,7 +49,7 @@ type Opciones = {
 // y, cuando la cámara aparece, ya no se renegocia: esa persona nunca envía su video.
 // Si la conexión falla o las pistas llegan cuando el par ya negoció, se cierra ese par y se ofrece de nuevo.
 // La otra persona, si no puede aplicar esa oferta sobre el par viejo, lo descarta y responde con uno nuevo.
-export function useVideo({ socket, salaId, uid, participantes, conectada, ice }: Opciones) {
+export function useVideo({ socket, salaId, uid, participantes, conectada, ice, mediosIniciales }: Opciones) {
   const [fase, setFase] = useState<FaseVideo>('pidiendo')
   const [local, setLocal] = useState<MediaStream | null>(null)
   const [remotos, setRemotos] = useState<Map<string, MediaStream>>(new Map())
@@ -63,7 +65,16 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
   const [salidas, setSalidas] = useState<OpcionDispositivo[]>([])
   const [errorAudio, setErrorAudio] = useState('')
   const [cambiandoAudio, setCambiandoAudio] = useState(false)
+  const [presentando, setPresentando] = useState(false)
+  const [camaraEncendida, setCamaraEncendida] = useState(false)
+  const [microfonoEncendido, setMicrofonoEncendido] = useState(false)
+  const [avisoPantalla, setAvisoPantalla] = useState('')
   const microfonoRef = useRef('')
+  const presentandoRef = useRef(false)
+  const camaraQuiereRef = useRef(true)
+  const camaraRef = useRef<MediaStreamTrack | null>(null)
+  const pantallaRef = useRef<MediaStreamTrack | null>(null)
+  const cambiandoVideo = useRef(false)
   const pares = useRef(new Map<string, Par>())
   const localRef = useRef<MediaStream | null>(null)
   const faseRef = useRef<FaseVideo>('pidiendo')
@@ -148,7 +159,7 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
 
   function engancharPistas(par: Par, otro: string): boolean {
     const stream = localRef.current
-    if (!stream) return true
+    if (!stream || cambiandoVideo.current) return true
     const faltan = stream.getTracks().filter((pista) => pista.readyState === 'live' && !par.pc.getSenders().some((emisor) => emisor.track === pista))
     if (faltan.length === 0) return true
     if (par.pc.remoteDescription || par.pc.localDescription) {
@@ -220,6 +231,26 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
     await par.pc.addIceCandidate(candidato)
   }
 
+  function publicarMedios() {
+    const stream = localRef.current
+    const camara = presentandoRef.current ? camaraQuiereRef.current : Boolean(stream && pistaEnVivo(stream, 'video'))
+    const microfono = Boolean(stream && pistaEnVivo(stream, 'audio'))
+    setCamaraEncendida(camara)
+    setMicrofonoEncendido(microfono)
+    setPresentando(presentandoRef.current)
+    socket.current?.emit(EVENTOS.medios, { salaId, camara, microfono, presentando: presentandoRef.current })
+  }
+
+  async function reemplazarVideo(pista: MediaStreamTrack) {
+    const cambios: Promise<void>[] = []
+    for (const par of pares.current.values()) {
+      for (const emisor of par.pc.getSenders()) {
+        if (emisor.track?.kind === 'video') cambios.push(emisor.replaceTrack(pista))
+      }
+    }
+    await Promise.all(cambios)
+  }
+
   const acciones = useRef({ recibirDescripcion, recibirCandidato, cerrarPar })
 
   useEffect(() => {
@@ -232,7 +263,7 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
     const actual = socket.current
     if (!actual || !conectada) return
     if (!puedePedir) {
-      actual.emit(EVENTOS.medios, { salaId, camara: false, microfono: false })
+      publicarMedios()
       return
     }
     let vigente = true
@@ -251,9 +282,10 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
           microfonoRef.current = idMicrofono
           setMicrofonoId(idMicrofono)
         }
+        camaraQuiereRef.current = pistaEnVivo(stream, 'video')
         cambiarFase('listo')
         setFallo(false)
-        actual.emit(EVENTOS.medios, { salaId, camara: pistaEnVivo(stream, 'video'), microfono: pistaEnVivo(stream, 'audio') })
+        publicarMedios()
       })
       .catch((error: unknown) => {
         if (!vigente) return
@@ -261,14 +293,26 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
         const sinEquipo = nombre === 'NotFoundError' || nombre === 'NotReadableError'
         const bloqueado = nombre === 'NotAllowedError' || nombre === 'SecurityError'
         cambiarFase(sinEquipo ? 'sin-dispositivo' : bloqueado ? 'denegado' : 'error')
-        actual.emit(EVENTOS.medios, { salaId, camara: false, microfono: false })
+        publicarMedios()
       })
     return () => {
       vigente = false
+      const pantalla = pantallaRef.current
+      pantallaRef.current = null
+      if (pantalla) {
+        pantalla.onended = null
+        pantalla.stop()
+      }
+      camaraRef.current?.stop()
+      camaraRef.current = null
+      presentandoRef.current = false
       localRef.current?.getTracks().forEach((pista) => pista.stop())
       localRef.current = null
       setLocal(null)
+      setPresentando(false)
     }
+    // publicarMedios avisa el estado. No puede reabrir la cámara en cada render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [socket, conectada, salaId, intento, puedePedir, cambiarFase])
 
   useEffect(() => {
@@ -287,11 +331,9 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
     const stream = localRef.current
     const actual = socket.current
     if (!stream || !actual || fase !== 'listo') return
-    actual.emit(EVENTOS.medios, {
-      salaId,
-      camara: pistaEnVivo(stream, 'video'),
-      microfono: pistaEnVivo(stream, 'audio'),
-    })
+    publicarMedios()
+    // El aviso sale cuando cambia quién está. publicarMedios no debe disparar otro aviso.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [presentesIds, fase, salaId, socket])
 
   useEffect(() => {
@@ -301,11 +343,19 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
       const salio = leerSalio(datos)
       if (!salio || salio.salaId !== salaId || salio.uid === uid) return
       acciones.current.cerrarPar(salio.uid)
+      setMedios((actual) => {
+        if (!actual.has(salio.uid)) return actual
+        const siguiente = new Map(actual)
+        siguiente.delete(salio.uid)
+        return siguiente
+      })
     }
     function alMedios(datos: unknown) {
       const leidos = leerMediosRemotos(datos)
       if (!leidos || leidos.salaId !== salaId || leidos.uid === uid) return
-      setMedios((actual) => new Map(actual).set(leidos.uid, { camara: leidos.camara, microfono: leidos.microfono }))
+      setMedios((actual) =>
+        new Map(actual).set(leidos.uid, { camara: leidos.camara, microfono: leidos.microfono, presentando: leidos.presentando }),
+      )
     }
     function aLaDescripcion(datos: unknown) {
       if (!deLaSala(datos, salaId)) return
@@ -336,6 +386,19 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
       actual.off(EVENTOS.candidato, alCandidato)
     }
   }, [socket, salaId, uid, puedePedir])
+
+  const [origenMedios, setOrigenMedios] = useState(mediosIniciales)
+  if (origenMedios !== mediosIniciales) {
+    setOrigenMedios(mediosIniciales)
+    setMedios((actual) => {
+      const siguiente = new Map(actual)
+      for (const item of mediosIniciales) {
+        if (item.uid === uid) continue
+        siguiente.set(item.uid, { camara: item.camara, microfono: item.microfono, presentando: item.presentando })
+      }
+      return siguiente
+    })
+  }
 
   useEffect(() => {
     const presentes = new Set(participantes.map((persona) => persona.uid).filter((id) => id !== uid))
@@ -381,16 +444,113 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
   function alternarPista(tipo: 'audio' | 'video') {
     const stream = localRef.current
     if (!stream) return
+    if (tipo === 'video' && presentandoRef.current) {
+      const camara = camaraRef.current
+      if (!camara || camara.readyState !== 'live') return
+      camara.enabled = !camara.enabled
+      camaraQuiereRef.current = camara.enabled
+      setRevision((valor) => valor + 1)
+      publicarMedios()
+      return
+    }
     const pistas = stream.getTracks().filter((pista) => pista.kind === tipo && pista.readyState === 'live')
     if (pistas.length === 0) return
     const encendido = pistas.some((pista) => pista.enabled)
     for (const pista of pistas) pista.enabled = !encendido
+    if (tipo === 'video') camaraQuiereRef.current = !encendido
     setRevision((valor) => valor + 1)
-    socket.current?.emit(EVENTOS.medios, {
-      salaId,
-      camara: pistaEnVivo(stream, 'video'),
-      microfono: pistaEnVivo(stream, 'audio'),
+    publicarMedios()
+  }
+
+  async function detenerPantalla() {
+    const pantalla = pantallaRef.current
+    if (!pantalla && !presentandoRef.current) return
+    cambiandoVideo.current = true
+    pantallaRef.current = null
+    presentandoRef.current = false
+    if (pantalla) pantalla.onended = null
+    const stream = localRef.current
+    if (stream && pantalla && stream.getTracks().includes(pantalla)) stream.removeTrack(pantalla)
+    pantalla?.stop()
+    const camara = camaraRef.current
+    camaraRef.current = null
+    if (stream && camara && camara.readyState === 'live') {
+      camara.enabled = camaraQuiereRef.current
+      if (!stream.getVideoTracks().includes(camara)) stream.addTrack(camara)
+      try {
+        await reemplazarVideo(camara)
+      } catch {
+        setAvisoPantalla('Volvió la cámara, pero alguno de los demás puede tardar en verla.')
+      }
+    }
+    cambiandoVideo.current = false
+    setRevision((valor) => valor + 1)
+    publicarMedios()
+  }
+
+  async function compartirPantalla() {
+    if (presentandoRef.current) {
+      await detenerPantalla()
+      return
+    }
+    if (typeof navigator.mediaDevices?.getDisplayMedia !== 'function') {
+      setAvisoPantalla('Este navegador no deja compartir la pantalla. Ábrelo en un computador.')
+      return
+    }
+    const stream = localRef.current
+    const camara = stream?.getVideoTracks().find((pista) => pista.readyState === 'live')
+    if (!stream || !camara) {
+      setAvisoPantalla('Para compartir la pantalla, permite la cámara y vuelve a intentar.')
+      return
+    }
+    setAvisoPantalla('')
+    let pedido: MediaStream
+    try {
+      pedido = await navigator.mediaDevices.getDisplayMedia({ video: true })
+    } catch (error) {
+      const nombre = error instanceof DOMException ? error.name : ''
+      if (nombre === 'NotAllowedError' || nombre === 'AbortError') return
+      setAvisoPantalla('Este navegador no deja compartir la pantalla. Ábrelo en un computador.')
+      return
+    }
+    const pantalla = pedido.getVideoTracks()[0]
+    pedido.getTracks().forEach((pista) => {
+      if (pista !== pantalla) pista.stop()
     })
+    if (!pantalla || localRef.current !== stream) {
+      pantalla?.stop()
+      return
+    }
+    pantalla.contentHint = 'detail'
+    camaraQuiereRef.current = camara.enabled
+    camaraRef.current = camara
+    cambiandoVideo.current = true
+    stream.removeTrack(camara)
+    stream.addTrack(pantalla)
+    pantallaRef.current = pantalla
+    presentandoRef.current = true
+    try {
+      await reemplazarVideo(pantalla)
+    } catch {
+      presentandoRef.current = false
+      pantallaRef.current = null
+      stream.removeTrack(pantalla)
+      pantalla.stop()
+      if (camara.readyState === 'live' && !stream.getVideoTracks().includes(camara)) stream.addTrack(camara)
+      camaraRef.current = null
+      cambiandoVideo.current = false
+      setAvisoPantalla('No pudimos compartir la pantalla. La cámara sigue igual.')
+      setRevision((valor) => valor + 1)
+      publicarMedios()
+      return
+    }
+    cambiandoVideo.current = false
+    pantalla.onended = () => {
+      if (pantallaRef.current !== pantalla) return
+      void detenerPantalla()
+    }
+    setRevision((valor) => valor + 1)
+    publicarMedios()
   }
 
   useEffect(() => {
@@ -444,11 +604,7 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
       microfonoRef.current = id
       setMicrofonoId(id)
       setRevision((valor) => valor + 1)
-      socket.current?.emit(EVENTOS.medios, {
-        salaId,
-        camara: pistaEnVivo(anterior, 'video'),
-        microfono: pistaEnVivo(anterior, 'audio'),
-      })
+      publicarMedios()
     } catch {
       pedido?.getTracks().forEach((pista) => pista.stop())
       setErrorAudio('No pudimos usar ese micrófono.')
@@ -485,7 +641,6 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
     ofertasPendientes.current.clear()
     candidatosPendientes.current.clear()
     setRemotos(new Map())
-    setMedios(new Map())
     setFallo(false)
     setEspera(false)
     cambiarFase('pidiendo')
@@ -512,6 +667,12 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
     cambiandoAudio,
     elegirMicrofono,
     elegirSalida,
+    presentando,
+    camaraEncendida,
+    microfonoEncendido,
+    puedeCompartir: typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function',
+    avisoPantalla,
+    compartirPantalla: () => void compartirPantalla(),
   }
 }
 
