@@ -17,6 +17,8 @@ export type FaseVideo = 'pidiendo' | 'listo' | 'denegado' | 'sin-dispositivo' | 
 
 export type MediosDePersona = { camara: boolean; microfono: boolean }
 
+export type OpcionDispositivo = { id: string; etiqueta: string }
+
 const STUN_PUBLICO: ServidorIce[] = [{ urls: 'stun:stun.l.google.com:19302' }]
 const ESPERA_PARA_OFRECER_MS = 2000
 const REINICIOS_MAXIMOS = 2
@@ -55,6 +57,13 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
   const [espera, setEspera] = useState(false)
   const [revision, setRevision] = useState(0)
   const [rehacer, setRehacer] = useState(0)
+  const [microfonoId, setMicrofonoId] = useState('')
+  const [salidaId, setSalidaId] = useState('')
+  const [microfonos, setMicrofonos] = useState<OpcionDispositivo[]>([])
+  const [salidas, setSalidas] = useState<OpcionDispositivo[]>([])
+  const [errorAudio, setErrorAudio] = useState('')
+  const [cambiandoAudio, setCambiandoAudio] = useState(false)
+  const microfonoRef = useRef('')
   const pares = useRef(new Map<string, Par>())
   const localRef = useRef<MediaStream | null>(null)
   const faseRef = useRef<FaseVideo>('pidiendo')
@@ -228,7 +237,8 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
     }
     let vigente = true
     const pedir = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
-    pedir({ audio: true, video: true })
+    const audio = microfonoRef.current ? { deviceId: { exact: microfonoRef.current } } : true
+    pedir({ audio, video: true })
       .then((stream) => {
         if (!vigente) {
           stream.getTracks().forEach((pista) => pista.stop())
@@ -236,6 +246,11 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
         }
         localRef.current = stream
         setLocal(stream)
+        const idMicrofono = stream.getAudioTracks()[0]?.getSettings().deviceId ?? ''
+        if (idMicrofono) {
+          microfonoRef.current = idMicrofono
+          setMicrofonoId(idMicrofono)
+        }
         cambiarFase('listo')
         setFallo(false)
         actual.emit(EVENTOS.medios, { salaId, camara: pistaEnVivo(stream, 'video'), microfono: pistaEnVivo(stream, 'audio') })
@@ -378,6 +393,88 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
     })
   }
 
+  useEffect(() => {
+    if (!navigator.mediaDevices?.enumerateDevices) return
+    let vigente = true
+    async function leer() {
+      try {
+        const lista = await navigator.mediaDevices.enumerateDevices()
+        if (!vigente) return
+        setMicrofonos(opcionesDe(lista, 'audioinput', 'Micrófono'))
+        setSalidas(opcionesDe(lista, 'audiooutput', 'Salida'))
+      } catch {
+        if (!vigente) return
+        setMicrofonos([])
+        setSalidas([])
+      }
+    }
+    void leer()
+    navigator.mediaDevices.addEventListener('devicechange', leer)
+    return () => {
+      vigente = false
+      navigator.mediaDevices.removeEventListener('devicechange', leer)
+    }
+  }, [local])
+
+  async function elegirMicrofono(deviceId: string) {
+    const anterior = localRef.current
+    if (!anterior || cambiandoAudio || deviceId === microfonoRef.current) return
+    setCambiandoAudio(true)
+    setErrorAudio('')
+    let pedido: MediaStream | null = null
+    try {
+      pedido = await navigator.mediaDevices.getUserMedia({
+        audio: deviceId ? { deviceId: { exact: deviceId } } : true,
+        video: false,
+      })
+      const nueva = pedido.getAudioTracks()[0]
+      if (!nueva) throw new Error('sin-microfono')
+      const encendido = anterior.getAudioTracks().some((pista) => pista.readyState === 'live' && pista.enabled)
+      nueva.enabled = encendido
+      for (const par of pares.current.values()) {
+        const emisor = par.pc.getSenders().find((item) => item.track?.kind === 'audio')
+        if (emisor) await emisor.replaceTrack(nueva)
+      }
+      for (const pista of anterior.getAudioTracks()) {
+        anterior.removeTrack(pista)
+        pista.stop()
+      }
+      anterior.addTrack(nueva)
+      const id = nueva.getSettings().deviceId || deviceId
+      microfonoRef.current = id
+      setMicrofonoId(id)
+      setRevision((valor) => valor + 1)
+      socket.current?.emit(EVENTOS.medios, {
+        salaId,
+        camara: pistaEnVivo(anterior, 'video'),
+        microfono: pistaEnVivo(anterior, 'audio'),
+      })
+    } catch {
+      pedido?.getTracks().forEach((pista) => pista.stop())
+      setErrorAudio('No pudimos usar ese micrófono.')
+    } finally {
+      setCambiandoAudio(false)
+    }
+  }
+
+  async function elegirSalida(deviceId: string) {
+    const prueba = document.createElement('audio') as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }
+    if (typeof prueba.setSinkId !== 'function') {
+      setErrorAudio('Este navegador usa la salida de audio del sistema.')
+      return
+    }
+    setCambiandoAudio(true)
+    setErrorAudio('')
+    try {
+      await prueba.setSinkId(deviceId)
+      setSalidaId(deviceId)
+    } catch {
+      setErrorAudio('No pudimos usar esa salida de audio.')
+    } finally {
+      setCambiandoAudio(false)
+    }
+  }
+
   function reintentar() {
     for (const persona of participantes) {
       if (persona.uid !== uid) forzarOferta.current.add(persona.uid)
@@ -406,7 +503,26 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice }:
     alternarCamara: () => alternarPista('video'),
     alternarMicrofono: () => alternarPista('audio'),
     revision,
+    microfonos,
+    salidas,
+    microfonoId,
+    salidaId,
+    puedeElegirSalida: typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype,
+    errorAudio,
+    cambiandoAudio,
+    elegirMicrofono,
+    elegirSalida,
   }
+}
+
+function opcionesDe(lista: MediaDeviceInfo[], tipo: MediaDeviceKind, nombre: string): OpcionDispositivo[] {
+  let numero = 0
+  return lista
+    .filter((dispositivo) => dispositivo.kind === tipo)
+    .map((dispositivo) => {
+      numero += 1
+      return { id: dispositivo.deviceId, etiqueta: dispositivo.label || `${nombre} ${numero}` }
+    })
 }
 
 function pistaEnVivo(stream: MediaStream, tipo: 'audio' | 'video'): boolean {

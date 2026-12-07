@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Aviso } from '../Aviso.tsx'
+import { ConNombre } from './ConNombre.tsx'
 import { AVATARES } from '../avatares.ts'
 import { btnSecundario } from '../../estilos.ts'
 import type { Participante } from '../../tiempo-real/contrato.ts'
 import type { FaseVideo, MediosDePersona } from '../../sala/use-video.ts'
 
-export type PanelLateral = 'chat' | 'personas' | null
+export type PanelLateral = 'chat' | 'personas' | 'audio' | null
 
 type CuadriculaProps = {
   participantes: Participante[]
@@ -16,6 +17,7 @@ type CuadriculaProps = {
   fase: FaseVideo
   fallo: boolean
   panel: PanelLateral
+  salidaId: string
   onReintentar: () => void
   onAlternarCamara: () => void
   onAlternarMicrofono: () => void
@@ -75,6 +77,7 @@ export function Cuadricula({
   fase,
   fallo,
   panel,
+  salidaId,
   onReintentar,
   onAlternarCamara,
   onAlternarMicrofono,
@@ -101,7 +104,7 @@ export function Cuadricula({
   const hayAudio = fase === 'listo' && tienePista(local, 'audio')
   const hayVideo = fase === 'listo' && tienePista(local, 'video')
 
-  function alternarPanel(destino: 'chat' | 'personas') {
+  function alternarPanel(destino: 'chat' | 'personas' | 'audio') {
     onPanel(panel === destino ? null : destino)
   }
 
@@ -154,23 +157,29 @@ export function Cuadricula({
                   stream={stream}
                   muted={esPropio}
                   volumen={volumenPersona}
+                  salidaId={esPropio ? '' : salidaId}
                   className={`h-full w-full object-cover ${esPropio ? '-scale-x-100' : ''}`}
                 />
               ) : (
                 <span aria-hidden="true" className={`absolute top-1/2 left-1/2 size-20 -translate-x-1/2 -translate-y-1/2 rounded-full ${claseAvatar(persona.avatar)}`} />
               )}
-              {stream && !estado.camara && <Video stream={stream} muted={esPropio} volumen={volumenPersona} className="sr-only" />}
+              {stream && !estado.camara && (
+                <Video stream={stream} muted={esPropio} volumen={volumenPersona} salidaId={esPropio ? '' : salidaId} className="sr-only" />
+              )}
               {!esPropio && (
-                <button
-                  type="button"
-                  onClick={() => alternarSilencio(persona.uid)}
-                  aria-pressed={silenciado}
-                  aria-label={silenciado ? `Activar el audio de ${persona.nombreUsuario}` : `Silenciar a ${persona.nombreUsuario}`}
-                  className={`absolute top-3 right-3 z-10 inline-flex size-11 items-center justify-center rounded-full ${silenciado ? 'bg-[#c5221f] text-white' : 'bg-black/55 text-white'}`}
-                >
-                  {silenciado ? <IconoAudio /> : <IconoAudioOff />}
-                  <span className="sr-only">{silenciado ? 'Activar audio' : 'Silenciar'}</span>
-                </button>
+                <span className="absolute top-3 right-3 z-10">
+                  <ConNombre nombre={silenciado ? `Activar el audio de ${persona.nombreUsuario}` : `Silenciar a ${persona.nombreUsuario}`} arriba={false}>
+                    <button
+                      type="button"
+                      onClick={() => alternarSilencio(persona.uid)}
+                      aria-pressed={silenciado}
+                      aria-label={silenciado ? `Activar el audio de ${persona.nombreUsuario}` : `Silenciar a ${persona.nombreUsuario}`}
+                      className={`inline-flex size-11 items-center justify-center rounded-full ${silenciado ? 'bg-[#c5221f] text-white' : 'bg-black/55 text-white'}`}
+                    >
+                      {silenciado ? <IconoAudio /> : <IconoAudioOff />}
+                    </button>
+                  </ConNombre>
+                </span>
               )}
               <p className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-md bg-black/60 px-2.5 py-1 text-sm">
                 {!estado.microfono && <IconoAudioOff />}
@@ -183,7 +192,7 @@ export function Cuadricula({
       <div className="flex shrink-0 flex-wrap items-center justify-center gap-3 py-3">
         {cantidad > 1 && (
           <label className="flex items-center gap-2 text-xs text-white" htmlFor="volumen-demas">
-            Volumen
+            Volumen de los demás
             <input
               id="volumen-demas"
               type="range"
@@ -219,16 +228,29 @@ export function Cuadricula({
         <BotonCircular etiqueta="Salir de la sala" peligro onClick={onSalir}>
           <IconoSalir />
         </BotonCircular>
-        <BotonCircular etiqueta="Chat" presionado={panel === 'chat'} activo={panel === 'chat'} onClick={() => alternarPanel('chat')}>
+        <BotonCircular
+          etiqueta={panel === 'chat' ? 'Cerrar el chat' : 'Abrir el chat'}
+          presionado={panel === 'chat'}
+          activo={panel === 'chat'}
+          onClick={() => alternarPanel('chat')}
+        >
           <IconoChat />
         </BotonCircular>
         <BotonCircular
-          etiqueta={`Personas, ${cantidad}`}
+          etiqueta={panel === 'personas' ? 'Cerrar la lista de personas' : `Ver las ${cantidad} personas`}
           presionado={panel === 'personas'}
           activo={panel === 'personas'}
           onClick={() => alternarPanel('personas')}
         >
           <IconoPersonas />
+        </BotonCircular>
+        <BotonCircular
+          etiqueta={panel === 'audio' ? 'Cerrar la configuración de audio' : 'Configuración de audio'}
+          presionado={panel === 'audio'}
+          activo={panel === 'audio'}
+          onClick={() => alternarPanel('audio')}
+        >
+          <IconoAjustes />
         </BotonCircular>
       </div>
     </section>
@@ -252,15 +274,17 @@ function BotonCircular({
 }) {
   const tono = peligro ? 'bg-[#c5221f] text-white' : activo ? 'bg-white text-[#202124]' : 'bg-[#3c4043] text-white'
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={etiqueta}
-      aria-pressed={presionado}
-      className={`inline-flex size-12 items-center justify-center rounded-full ${tono}`}
-    >
-      {children}
-    </button>
+    <ConNombre nombre={etiqueta}>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={etiqueta}
+        aria-pressed={presionado}
+        className={`inline-flex size-12 items-center justify-center rounded-full ${tono}`}
+      >
+        {children}
+      </button>
+    </ConNombre>
   )
 }
 
@@ -318,6 +342,15 @@ function IconoChat() {
   )
 }
 
+function IconoAjustes() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 function IconoPersonas() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -329,7 +362,19 @@ function IconoPersonas() {
   )
 }
 
-function Video({ stream, muted, volumen, className }: { stream: MediaStream; muted: boolean; volumen: number; className: string }) {
+function Video({
+  stream,
+  muted,
+  volumen,
+  salidaId,
+  className,
+}: {
+  stream: MediaStream
+  muted: boolean
+  volumen: number
+  salidaId: string
+  className: string
+}) {
   const ref = useRef<HTMLVideoElement>(null)
   useEffect(() => {
     const video = ref.current
@@ -337,6 +382,11 @@ function Video({ stream, muted, volumen, className }: { stream: MediaStream; mut
     if (video.srcObject !== stream) video.srcObject = stream
     video.volume = volumen
   }, [stream, volumen])
+  useEffect(() => {
+    const video = ref.current as (HTMLVideoElement & { setSinkId?: (id: string) => Promise<void> }) | null
+    if (!video || !salidaId || typeof video.setSinkId !== 'function') return
+    void video.setSinkId(salidaId).catch(() => undefined)
+  }, [salidaId, stream])
   return (
     <video ref={ref} autoPlay playsInline muted={muted} className={className}>
       <track kind="captions" srcLang="es" label="Video en vivo, sin subtítulos" />
