@@ -17,6 +17,7 @@ export function Marco({ children }: MarcoProps) {
   // la persona ya entró y su única salida es terminar o cancelar el paso.
   const sinNombreUsuario = estado.tipo === 'lista' && !estado.perfilCompleto
   const enlaces = conSesion ? ENLACES_PRIVADOS : sinNombreUsuario ? ENLACES_PASO_USUARIO : ENLACES_PUBLICOS
+  const esIngreso = pathname === '/' || pathname === '/ingreso'
 
   useEffect(() => {
     if (primera.current) {
@@ -25,6 +26,22 @@ export function Marco({ children }: MarcoProps) {
     }
     document.getElementById('contenido')?.focus()
   }, [pathname])
+
+  if (esIngreso) {
+    return (
+      <>
+        <a
+          href="#contenido"
+          className="absolute top-2 left-2 z-10 -translate-y-[150%] rounded-lg bg-pino px-3 py-2 text-white focus:translate-y-0"
+        >
+          Saltar al contenido
+        </a>
+        <main id="contenido" tabIndex={-1} className="min-h-dvh">
+          {children}
+        </main>
+      </>
+    )
+  }
 
   return (
     <div className="flex min-h-dvh flex-1 flex-col bg-papel md:flex-row">

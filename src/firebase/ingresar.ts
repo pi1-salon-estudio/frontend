@@ -1,4 +1,13 @@
-import { GoogleAuthProvider, signInWithEmailAndPassword, signInWithPopup, signOut } from 'firebase/auth'
+import {
+  GoogleAuthProvider,
+  browserLocalPersistence,
+  browserSessionPersistence,
+  sendPasswordResetEmail,
+  setPersistence,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+} from 'firebase/auth'
 import { firebaseConfigurado, obtenerAuth } from './cliente.ts'
 
 let llegadaGoogle = false
@@ -32,14 +41,26 @@ export class ErrorIngreso extends Error {
   }
 }
 
-export async function ingresarConGoogle(): Promise<void> {
+export async function enviarRecuperacion(correo: string): Promise<void> {
+  try {
+    await sendPasswordResetEmail(obtenerAuth(), correo)
+  } catch (error) {
+    const codigo = codigoDe(error)
+    if (codigo === 'auth/user-not-found') return
+    throw new ErrorIngreso(mensajeDeIngreso(error), codigo)
+  }
+}
+
+export async function ingresarConGoogle(recordar = true): Promise<void> {
   const proveedor = new GoogleAuthProvider()
   proveedor.setCustomParameters({ prompt: 'select_account' })
   // La redirección volvía a Ingreso sin sesión. La ventana sí puede volver:
   // la aplicación ya permite que el origen se comunique con ella.
+  const auth = obtenerAuth()
   marcarLlegadaGoogle()
   try {
-    await signInWithPopup(obtenerAuth(), proveedor)
+    await setPersistence(auth, recordar ? browserLocalPersistence : browserSessionPersistence)
+    await signInWithPopup(auth, proveedor)
   } catch (error) {
     desmarcarLlegadaGoogle()
     throw new ErrorIngreso(mensajeDeIngreso(error), codigoDe(error))
@@ -57,9 +78,11 @@ export async function tokenActual(forzar = false): Promise<string> {
   return usuario.getIdToken(forzar)
 }
 
-export async function ingresarConCorreo(correo: string, contrasena: string): Promise<void> {
+export async function ingresarConCorreo(correo: string, contrasena: string, recordar = true): Promise<void> {
+  const auth = obtenerAuth()
   try {
-    await signInWithEmailAndPassword(obtenerAuth(), correo, contrasena)
+    await setPersistence(auth, recordar ? browserLocalPersistence : browserSessionPersistence)
+    await signInWithEmailAndPassword(auth, correo, contrasena)
   } catch (error) {
     const codigo = codigoDe(error)
     if (

@@ -6,7 +6,7 @@ export type EnlaceNav = {
 
 // Sin sesión solo se ofrecen las páginas que se pueden usar sin cuenta.
 export const ENLACES_PUBLICOS: readonly EnlaceNav[] = [
-  { to: '/', etiqueta: 'Inicio', end: true },
+  { to: '/inicio', etiqueta: 'Inicio' },
   { to: '/ingreso', etiqueta: 'Ingreso' },
   { to: '/registro', etiqueta: 'Registro' },
   { to: '/ayuda', etiqueta: 'Ayuda' },
@@ -14,7 +14,7 @@ export const ENLACES_PUBLICOS: readonly EnlaceNav[] = [
 
 // Con sesión desaparecen Ingreso y Registro, que ya no sirven, y aparecen las privadas.
 export const ENLACES_PRIVADOS: readonly EnlaceNav[] = [
-  { to: '/', etiqueta: 'Inicio', end: true },
+  { to: '/inicio', etiqueta: 'Inicio' },
   { to: '/panel', etiqueta: 'Panel' },
   { to: '/perfil', etiqueta: 'Perfil' },
   { to: '/ayuda', etiqueta: 'Ayuda' },
