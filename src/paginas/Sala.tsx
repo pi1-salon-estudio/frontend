@@ -9,6 +9,8 @@ import { EliminarSala } from '../componentes/sala/EliminarSala.tsx'
 import { EscribirMensaje } from '../componentes/sala/EscribirMensaje.tsx'
 import { ListaMensajes } from '../componentes/sala/ListaMensajes.tsx'
 import { Participantes } from '../componentes/sala/Participantes.tsx'
+import { ConfiguracionAudio } from '../componentes/sala/ConfiguracionAudio.tsx'
+import { ConNombre } from '../componentes/sala/ConNombre.tsx'
 import { Cuadricula, type PanelLateral } from '../componentes/sala/Cuadricula.tsx'
 import { btnPeligro, btnPrimario, btnSecundario, tituloPagina } from '../estilos.ts'
 import { tokenActual } from '../firebase/ingresar.ts'
@@ -155,6 +157,7 @@ function SalaAbierta({ sala, uid, onCambio }: SalaAbiertaProps) {
           fase={video.fase}
           fallo={video.fallo}
           panel={panel}
+          salidaId={video.salidaId}
           onReintentar={video.reintentar}
           onAlternarCamara={video.alternarCamara}
           onAlternarMicrofono={video.alternarMicrofono}
@@ -164,12 +167,14 @@ function SalaAbierta({ sala, uid, onCambio }: SalaAbiertaProps) {
         {panel && (
           <aside className="flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-2xl bg-white text-[#202124] shadow-xl md:w-[380px] md:flex-none">
             <div className="flex h-14 shrink-0 items-center justify-between border-b border-[#e5e5e5] px-4">
-              <h2 id={panel === 'chat' ? 'titulo-chat' : 'titulo-participantes'} className="text-lg font-semibold">
-                {panel === 'chat' ? 'Chat' : `Personas (${vivo.participantes.length})`}
+              <h2 id={idPanel(panel)} className="text-lg font-semibold">
+                {textoPanel(panel, vivo.participantes.length)}
               </h2>
-              <button type="button" onClick={() => setPanel(null)} className="inline-flex size-11 items-center justify-center rounded-full text-2xl leading-none" aria-label="Cerrar panel">
-                ×
-              </button>
+              <ConNombre nombre="Cerrar panel">
+                <button type="button" onClick={() => setPanel(null)} className="inline-flex size-11 items-center justify-center rounded-full text-2xl leading-none" aria-label="Cerrar panel">
+                  ×
+                </button>
+              </ConNombre>
             </div>
             {panel === 'chat' ? (
               <section aria-labelledby="titulo-chat" className="flex min-h-0 flex-1 flex-col">
@@ -187,9 +192,23 @@ function SalaAbierta({ sala, uid, onCambio }: SalaAbiertaProps) {
                 </div>
                 <EscribirMensaje deshabilitado={vivo.conexion !== 'conectada'} enviar={vivo.enviar} />
               </section>
-            ) : (
+            ) : panel === 'personas' ? (
               <section aria-labelledby="titulo-participantes" className="flex min-h-0 flex-1 flex-col">
                 <Participantes participantes={vivo.participantes} uid={uid} enPanel />
+              </section>
+            ) : (
+              <section aria-labelledby="titulo-audio" className="min-h-0 flex-1 overflow-y-auto">
+                <ConfiguracionAudio
+                  microfonos={video.microfonos}
+                  salidas={video.salidas}
+                  microfonoId={video.microfonoId}
+                  salidaId={video.salidaId}
+                  puedeElegirSalida={video.puedeElegirSalida}
+                  ocupado={video.cambiandoAudio}
+                  error={video.errorAudio}
+                  onMicrofono={(id) => void video.elegirMicrofono(id)}
+                  onSalida={(id) => void video.elegirSalida(id)}
+                />
               </section>
             )}
           </aside>
@@ -222,6 +241,18 @@ function SalaAbierta({ sala, uid, onCambio }: SalaAbiertaProps) {
       )}
     </div>
   )
+}
+
+function idPanel(panel: PanelLateral): string {
+  if (panel === 'chat') return 'titulo-chat'
+  if (panel === 'personas') return 'titulo-participantes'
+  return 'titulo-audio'
+}
+
+function textoPanel(panel: PanelLateral, total: number): string {
+  if (panel === 'chat') return 'Chat'
+  if (panel === 'personas') return `Personas (${total})`
+  return 'Configuración'
 }
 
 function AvisoConexion({ conexion, reintentar }: { conexion: EstadoConexion; reintentar: () => void }) {
