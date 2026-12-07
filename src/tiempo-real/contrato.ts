@@ -3,7 +3,7 @@
 // se ajusta aquí y en ningún otro archivo.
 
 export const EVENTOS = {
-  entrar: 'sala:entrar', // cliente → servidor { salaId }, ack { ok, salaId, participantes } | { ok: false, codigo, mensaje }
+  entrar: 'sala:entrar', // cliente → servidor { salaId }, ack { ok, salaId, participantes, ice, medios } | { ok: false, codigo, mensaje }
   salir: 'sala:salir', // cliente → servidor { salaId }
   participantes: 'sala:participantes', // servidor → sala { salaId, participantes }
   eliminar: 'sala:eliminar', // cliente → servidor { salaId }, solo el anfitrión
@@ -13,7 +13,7 @@ export const EVENTOS = {
   oferta: 'rtc:oferta', // cliente → servidor { salaId, para, descripcion }, ack { ok }
   respuesta: 'rtc:respuesta', // cliente → servidor { salaId, para, descripcion }
   candidato: 'rtc:candidato', // cliente → servidor { salaId, para, candidato }
-  medios: 'rtc:medios', // cliente → servidor { salaId, camara, microfono }; servidor → los demás { salaId, uid, camara, microfono }
+  medios: 'rtc:medios', // cliente → servidor { salaId, camara, microfono, presentando }; servidor → los demás { salaId, uid, camara, microfono, presentando }
   salio: 'rtc:salio', // servidor → los demás { salaId, uid }
 } as const
 
@@ -133,11 +133,29 @@ export function leerCandidatoRemoto(datos: Record<string, unknown>): { de: strin
   return { de: datos.de, candidato }
 }
 
-export function leerMediosRemotos(datos: unknown): { salaId: string; uid: string; camara: boolean; microfono: boolean } | null {
+export type MediosAnunciados = {
+  uid: string
+  camara: boolean
+  microfono: boolean
+  presentando: boolean
+}
+
+export function leerMediosRemotos(datos: unknown): (MediosAnunciados & { salaId: string }) | null {
   if (!esObjeto(datos)) return null
   const { salaId, uid, camara, microfono } = datos
   if (typeof salaId !== 'string' || typeof uid !== 'string' || typeof camara !== 'boolean' || typeof microfono !== 'boolean') return null
-  return { salaId, uid, camara, microfono }
+  return { salaId, uid, camara, microfono, presentando: datos.presentando === true }
+}
+
+export function leerListaMedios(valor: unknown): MediosAnunciados[] {
+  if (!Array.isArray(valor)) return []
+  const lista: MediosAnunciados[] = []
+  for (const item of valor) {
+    if (!esObjeto(item) || typeof item.uid !== 'string') continue
+    if (typeof item.camara !== 'boolean' || typeof item.microfono !== 'boolean') continue
+    lista.push({ uid: item.uid, camara: item.camara, microfono: item.microfono, presentando: item.presentando === true })
+  }
+  return lista
 }
 
 export function leerSalio(datos: unknown): { salaId: string; uid: string } | null {

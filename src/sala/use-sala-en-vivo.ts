@@ -4,11 +4,13 @@ import { tokenActual } from '../firebase/ingresar.ts'
 import {
   EVENTOS,
   deLaSala,
+  leerListaMedios,
   leerMensaje,
   leerParticipantes,
   leerIce,
   leerRespuesta,
   mensajeDeEnvio,
+  type MediosAnunciados,
   type Mensaje,
   type Participante,
   type ServidorIce,
@@ -37,6 +39,7 @@ export function useSalaEnVivo({ salaId, uid, onEliminada }: Opciones) {
   const [anuncio, setAnuncio] = useState('')
   const [reconexiones, setReconexiones] = useState(0)
   const [ice, setIce] = useState<ServidorIce[]>([])
+  const [mediosIniciales, setMediosIniciales] = useState<MediosAnunciados[]>([])
   const socketRef = useRef<Socket | null>(null)
   const avisos = useRef({ onEliminada })
 
@@ -80,6 +83,7 @@ export function useSalaEnVivo({ salaId, uid, onEliminada }: Opciones) {
         recibirParticipantes(leerParticipantes(r.datos.participantes))
         const servidores = leerIce(r.datos.ice)
         if (servidores.length > 0) setIce(servidores)
+        setMediosIniciales(leerListaMedios(r.datos.medios))
         setConexion('conectada')
         // Cada reconexión sube este número para que el historial traiga lo que llegó mientras tanto.
         setReconexiones((n) => n + 1)
@@ -203,5 +207,6 @@ export function useSalaEnVivo({ salaId, uid, onEliminada }: Opciones) {
     reintentar,
     socketRef,
     ice,
+    mediosIniciales,
   }
 }
