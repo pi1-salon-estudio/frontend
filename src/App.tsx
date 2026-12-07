@@ -18,8 +18,9 @@ export default function App() {
       <ProveedorSesion>
         <Marco>
           <Routes>
-            <Route path="/" element={<Inicio />} />
+            <Route path="/" element={<Ingreso />} />
             <Route path="/ingreso" element={<Ingreso />} />
+            <Route path="/inicio" element={<Inicio />} />
             <Route path="/registro" element={<Registro />} />
             <Route path="/registro/usuario" element={<ElegirUsuario />} />
             <Route

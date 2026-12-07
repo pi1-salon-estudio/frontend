@@ -1,6 +1,5 @@
-import { Link } from 'react-router-dom'
 import { BaseTecnica } from '../componentes/BaseTecnica.tsx'
-import { btnPrimario, btnSecundario, tituloPagina } from '../estilos.ts'
+import { tituloPagina } from '../estilos.ts'
 import { useTitulo } from '../use-titulo.ts'
 
 const TARJETAS = [
@@ -30,14 +29,6 @@ export function Inicio() {
       <p className="mt-4 max-w-[640px] text-lg leading-snug">
         Un lugar para estudiar en un grupo pequeño, con el trabajo a la vista.
       </p>
-      <div className="mt-8 flex flex-wrap gap-3">
-        <Link to="/registro" className={btnPrimario}>
-          Crear cuenta
-        </Link>
-        <Link to="/ingreso" className={btnSecundario}>
-          Entrar
-        </Link>
-      </div>
       <div className="mt-10 flex flex-col gap-4">
         {TARJETAS.map((tarjeta) => (
           <article key={tarjeta.numero} className="flex gap-5 rounded-lg border border-linea px-6 py-5">

@@ -9,8 +9,8 @@ export function NoEncontrada() {
     <>
       <h1 className={tituloPagina}>No encontramos esta página</h1>
       <p className={textoSecundario}>La dirección no corresponde a ninguna página del salón.</p>
-      <Link to="/" className="mt-5 inline-block text-base font-semibold text-pino underline">
-        Volver al inicio
+      <Link to="/ingreso" className="mt-5 inline-block text-base font-semibold text-pino underline">
+        Ir a ingreso
       </Link>
     </>
   )
