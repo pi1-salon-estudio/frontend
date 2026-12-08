@@ -12,7 +12,7 @@ const TITULO = { error: 'text-aviso', informacion: 'text-pino', exito: 'text-exi
 // Tarjeta de aviso del prototipo. El color acompaña al texto, nunca lo reemplaza.
 export function Aviso({ tipo, titulo, children }: AvisoProps) {
   return (
-    <div className={`mt-6 flex items-start gap-3 rounded-md border bg-blanco p-4 ${BORDE[tipo]}`}>
+    <div className={`sala-entrar mt-6 flex items-start gap-3 rounded-md border bg-blanco p-4 ${BORDE[tipo]}`}>
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true" className={`shrink-0 ${TITULO[tipo]}`}>
         <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.75" />
         {tipo === 'exito' ? (

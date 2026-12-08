@@ -42,4 +42,84 @@
     outline: 3px solid var(--color-pino);
     outline-offset: 3px;
   }
+
+  @media (prefers-reduced-motion: no-preference) {
+    button {
+      transition-property: background-color, color, border-color, box-shadow, opacity, filter, transform;
+      transition-duration: 180ms;
+      transition-timing-function: ease-out;
+    }
+
+    button:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+  }
+}
+
+@keyframes sala-entrar {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes sala-menu {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes sala-icono {
+  from {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes sala-fondo {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.sala-entrar {
+  animation: sala-entrar 220ms ease-out;
+}
+
+.sala-menu {
+  animation: sala-menu 180ms ease-out;
+  transform-origin: bottom center;
+}
+
+.sala-icono {
+  animation: sala-icono 160ms ease-out;
+}
+
+.sala-fondo {
+  animation: sala-fondo 200ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sala-entrar,
+  .sala-menu,
+  .sala-icono,
+  .sala-fondo {
+    animation: none;
+  }
 }
