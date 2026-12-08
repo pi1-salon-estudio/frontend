@@ -65,7 +65,7 @@ export function Dialogo({ abierto, tituloId, descritoId, onCerrar, children }: D
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div aria-hidden="true" className="absolute inset-0 bg-tinta/45" />
+      <div aria-hidden="true" className="sala-fondo absolute inset-0 bg-tinta/45" />
       <div
         ref={dialogo}
         role="dialog"
@@ -73,7 +73,7 @@ export function Dialogo({ abierto, tituloId, descritoId, onCerrar, children }: D
         aria-labelledby={tituloId}
         aria-describedby={descritoId}
         tabIndex={-1}
-        className="relative w-full max-w-md rounded-lg border border-linea bg-blanco p-6 outline-none"
+        className="sala-entrar relative w-full max-w-md rounded-lg border border-linea bg-blanco p-6 outline-none"
       >
         {children}
       </div>

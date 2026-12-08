@@ -63,7 +63,7 @@ export function EscribirMensaje({ deshabilitado, enviar }: EscribirMensajeProps)
         <button
           type="submit"
           disabled={deshabilitado || enviando}
-          className="inline-flex h-11 shrink-0 items-center justify-center rounded-full bg-pino px-4 text-sm font-semibold text-white disabled:opacity-60"
+          className="inline-flex h-11 shrink-0 items-center justify-center rounded-full bg-pino px-4 text-sm font-semibold text-white transition duration-200 ease-out hover:bg-pino-hover active:scale-[0.98] disabled:opacity-60 motion-reduce:transition-none motion-reduce:active:scale-100"
         >
           {enviando ? 'Enviando…' : 'Enviar'}
         </button>

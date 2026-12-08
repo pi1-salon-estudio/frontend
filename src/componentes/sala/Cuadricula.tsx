@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as Tecla, type ReactNode } from 'react'
 import { Aviso } from '../Aviso.tsx'
 import { ConNombre } from './ConNombre.tsx'
 import { AVATARES } from '../avatares.ts'
@@ -7,6 +7,19 @@ import type { Participante } from '../../tiempo-real/contrato.ts'
 import type { FaseVideo, MediosDePersona } from '../../sala/use-video.ts'
 
 export type PanelLateral = 'chat' | 'personas' | 'audio' | null
+
+const VISTAS = [
+  { id: 'solo', nombre: 'Solo la pantalla', detalle: 'La pantalla compartida ocupa toda la sala.' },
+  { id: 'lado', nombre: 'Pantalla y cámaras al lado', detalle: 'La pantalla grande y las cámaras en una columna.' },
+  { id: 'abajo', nombre: 'Pantalla y cámaras abajo', detalle: 'La pantalla grande y las cámaras en una fila.' },
+  { id: 'mosaico', nombre: 'Mosaico', detalle: 'Todos del mismo tamaño.' },
+] as const
+
+type Vista = (typeof VISTAS)[number]['id']
+type Modo = 'rejilla' | Vista
+
+const movimiento =
+  'transition duration-200 ease-out hover:brightness-110 active:scale-95 motion-reduce:transition-none motion-reduce:hover:brightness-100 motion-reduce:active:scale-100'
 
 type CuadriculaProps = {
   participantes: Participante[]
@@ -127,6 +140,16 @@ export function Cuadricula({
 
   const hayAudio = fase === 'listo' && tienePista(local, 'audio')
   const hayVideo = fase === 'listo' && tienePista(local, 'video')
+  const hayPresentacion = participantes.some((persona) =>
+    persona.uid === uid ? estadoPropio.presentando : medios.get(persona.uid)?.presentando,
+  )
+  const [vista, setVista] = useState<Vista>('lado')
+  const [menuVista, setMenuVista] = useState(false)
+  const [anuncioVista, setAnuncioVista] = useState('')
+  const cajaVista = useRef<HTMLDivElement>(null)
+  const botonVista = useRef<HTMLButtonElement>(null)
+  const vistaActual = VISTAS.find((item) => item.id === vista) ?? VISTAS[1]
+  if (!hayPresentacion && menuVista) setMenuVista(false)
   const [fotoMedios, setFotoMedios] = useState(medios)
   const [anuncioRemoto, setAnuncioRemoto] = useState('')
   const [presentandoVisto, setPresentandoVisto] = useState(estadoPropio.presentando)
@@ -144,6 +167,39 @@ export function Cuadricula({
   function alternarPanel(destino: 'chat' | 'personas' | 'audio') {
     onPanel(panel === destino ? null : destino)
   }
+
+  function aplicarVista(siguiente: Vista, cerrarMenu: boolean) {
+    if (siguiente !== vista) {
+      const nombre = VISTAS.find((item) => item.id === siguiente)?.nombre ?? 'elegida'
+      setVista(siguiente)
+      setAnuncioVista(`Vista cambiada a ${nombre}.`)
+    }
+    if (cerrarMenu) {
+      setMenuVista(false)
+      botonVista.current?.focus()
+    }
+  }
+
+  useEffect(() => {
+    if (!menuVista) return
+    function fuera(evento: globalThis.PointerEvent) {
+      const objetivo = evento.target
+      if (!(objetivo instanceof Node) || cajaVista.current?.contains(objetivo)) return
+      setMenuVista(false)
+    }
+    function tecla(evento: KeyboardEvent) {
+      if (evento.key !== 'Escape') return
+      evento.preventDefault()
+      setMenuVista(false)
+      botonVista.current?.focus()
+    }
+    document.addEventListener('pointerdown', fuera)
+    document.addEventListener('keydown', tecla)
+    return () => {
+      document.removeEventListener('pointerdown', fuera)
+      document.removeEventListener('keydown', tecla)
+    }
+  }, [menuVista])
 
   return (
     <section aria-labelledby="titulo-video" className="flex min-h-0 flex-1 flex-col">
@@ -179,6 +235,9 @@ export function Cuadricula({
       <p aria-live="polite" className="sr-only">
         {anuncioRemoto} {anuncioPropio}
       </p>
+      <p aria-live="polite" className="sr-only">
+        {anuncioVista}
+      </p>
       <ZonaVideos
         participantes={participantes}
         uid={uid}
@@ -191,6 +250,7 @@ export function Cuadricula({
         silenciados={silenciados}
         volumen={volumen}
         solo={solo}
+        vista={vista}
         onSilencio={alternarSilencio}
       />
       <div className="flex shrink-0 flex-wrap items-center justify-center gap-3 py-3">
@@ -243,8 +303,27 @@ export function Cuadricula({
         >
           <IconoPantalla />
         </BotonCircular>
+        {hayPresentacion && (
+          <div ref={cajaVista} className="sala-entrar relative inline-flex">
+            <ConNombre nombre="Modo de vista" mostrar={!menuVista}>
+              <button
+                ref={botonVista}
+                type="button"
+                onClick={() => setMenuVista((abierto) => !abierto)}
+                aria-label={`Modo de vista. ${vistaActual.nombre}`}
+                aria-expanded={menuVista}
+                aria-controls={menuVista ? 'menu-vista' : undefined}
+                aria-haspopup="true"
+                className={`inline-flex size-12 items-center justify-center rounded-full ${movimiento} ${menuVista ? 'bg-white text-[#202124]' : 'bg-[#3c4043] text-white'}`}
+              >
+                <IconoVista />
+              </button>
+            </ConNombre>
+            {menuVista && <MenuVista vista={vista} onElegir={(siguiente) => aplicarVista(siguiente, true)} onMover={(siguiente) => aplicarVista(siguiente, false)} />}
+          </div>
+        )}
         {avisoPantalla && (
-          <p role="status" className="w-full text-center text-sm text-white">
+          <p key={avisoPantalla} role="status" className="sala-entrar w-full text-center text-sm text-white">
             {avisoPantalla}
           </p>
         )}
@@ -292,6 +371,7 @@ function ZonaVideos({
   silenciados,
   volumen,
   solo,
+  vista,
   onSilencio,
 }: {
   participantes: Participante[]
@@ -305,21 +385,48 @@ function ZonaVideos({
   silenciados: Set<string>
   volumen: number
   solo: boolean
+  vista: Vista
   onSilencio: (id: string) => void
 }) {
-  function baldosa(persona: Participante, compacto: boolean) {
+  const zona = useRef<HTMLDivElement>(null)
+  const presentadores = participantes.filter((persona) => (persona.uid === uid ? estadoPropio.presentando : medios.get(persona.uid)?.presentando))
+  const resto = participantes.filter((persona) => !presentadores.some((otro) => otro.uid === persona.uid))
+  const modo = modoDe(presentadores.length > 0, vista, resto.length)
+  const firma = `${modo}:${presentadores.map((persona) => persona.uid).join(',')}`
+  const indicePresentador = new Map(presentadores.map((persona, indice) => [persona.uid, indice]))
+  const indiceCamara = new Map(resto.map((persona, indice) => [persona.uid, indice]))
+
+  useLayoutEffect(() => {
+    const nodo = zona.current
+    if (!nodo || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const animacion = nodo.animate(
+      [
+        { opacity: 0.4, transform: 'scale(0.985)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 240, easing: 'ease-out' },
+    )
+    return () => animacion.cancel()
+  }, [firma])
+
+  function baldosa(persona: Participante) {
     const esPropio = persona.uid === uid
     const stream = esPropio ? local : (remotos.get(persona.uid) ?? null)
     const estado = esPropio ? estadoPropio : mediosDe(persona, stream, medios)
     const muestra = Boolean(stream && (estado.presentando || estado.camara))
     const silenciado = silenciados.has(persona.uid)
     const volumenPersona = esPropio || silenciado ? 0 : volumen
-    const marco = compacto ? 'h-full w-48 shrink-0' : 'h-full min-h-[140px]'
+    const esPresentador = indicePresentador.has(persona.uid)
+    const oculto = modo === 'solo' && !esPresentador
+    const puesto = lugar(modo, esPresentador, indicePresentador.get(persona.uid) ?? 0, presentadores.length, indiceCamara.get(persona.uid) ?? 0)
     return (
       <article
         key={persona.uid}
         aria-label={etiqueta(persona.nombreUsuario, esPropio, estado)}
-        className={`relative overflow-hidden rounded-2xl bg-[#3c4043] text-white ${marco}`}
+        aria-hidden={oculto ? true : undefined}
+        inert={oculto ? true : undefined}
+        style={puesto.style}
+        className={`${oculto ? '' : 'sala-entrar'} overflow-hidden rounded-2xl text-white ${estado.presentando ? 'bg-black' : 'bg-[#3c4043]'} ${puesto.className}`}
       >
         {muestra && stream ? (
           <Video
@@ -328,7 +435,11 @@ function ZonaVideos({
             volumen={volumenPersona}
             salidaId={esPropio ? '' : salidaId}
             marca={esPropio ? revision : 0}
-            className={`h-full w-full ${estado.presentando ? 'bg-black object-contain' : 'object-cover'} ${esPropio && !estado.presentando ? '-scale-x-100' : ''}`}
+            className={
+              oculto
+                ? 'sr-only'
+                : `absolute inset-0 size-full ${estado.presentando ? 'bg-black object-contain' : 'object-cover'} ${esPropio && !estado.presentando ? '-scale-x-100' : ''}`
+            }
           />
         ) : (
           <span aria-hidden="true" className={`absolute top-1/2 left-1/2 size-20 -translate-x-1/2 -translate-y-1/2 rounded-full ${claseAvatar(persona.avatar)}`} />
@@ -337,11 +448,11 @@ function ZonaVideos({
           <Video stream={stream} muted={esPropio} volumen={volumenPersona} salidaId={esPropio ? '' : salidaId} marca={0} className="sr-only" />
         )}
         {estado.presentando && (
-          <p className="absolute top-3 left-3 z-10 rounded-md bg-[#1d4ed8] px-2.5 py-1 text-sm font-semibold">
+          <p className="sala-entrar absolute top-3 left-3 z-10 max-w-[calc(100%-1.5rem)] truncate rounded-md bg-[#1d4ed8] px-2.5 py-1 text-sm font-semibold">
             {esPropio ? 'Estás presentando' : `${persona.nombreUsuario} está presentando`}
           </p>
         )}
-        {!esPropio && (
+        {!esPropio && !oculto && (
           <span className="absolute top-3 right-3 z-10">
             <ConNombre nombre={silenciado ? `Activar el audio de ${persona.nombreUsuario}` : `Silenciar a ${persona.nombreUsuario}`} arriba={false}>
               <button
@@ -349,37 +460,91 @@ function ZonaVideos({
                 onClick={() => onSilencio(persona.uid)}
                 aria-pressed={silenciado}
                 aria-label={silenciado ? `Activar el audio de ${persona.nombreUsuario}` : `Silenciar a ${persona.nombreUsuario}`}
-                className={`inline-flex size-11 items-center justify-center rounded-full ${silenciado ? 'bg-[#c5221f] text-white' : 'bg-black/55 text-white'}`}
+                className={`inline-flex size-11 items-center justify-center rounded-full ${movimiento} ${silenciado ? 'bg-[#c5221f] text-white' : 'bg-black/55 text-white'}`}
               >
                 {silenciado ? <IconoAudio /> : <IconoAudioOff />}
               </button>
             </ConNombre>
           </span>
         )}
-        <p className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-md bg-black/60 px-2.5 py-1 text-sm">
+        <p className="absolute bottom-3 left-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-1.5 rounded-md bg-black/60 px-2.5 py-1 text-sm">
           {!estado.microfono && <IconoAudioOff />}
           {!estado.camara && <IconoVideoOff />}
-          <span>{esPropio ? 'Tú' : persona.nombreUsuario}</span>
+          <span className="truncate">{esPropio ? 'Tú' : persona.nombreUsuario}</span>
         </p>
       </article>
     )
   }
 
-  const presentadores = participantes.filter((persona) => (persona.uid === uid ? estadoPropio.presentando : medios.get(persona.uid)?.presentando))
-  const resto = participantes.filter((persona) => !presentadores.some((otro) => otro.uid === persona.uid))
-  if (presentadores.length === 0) {
-    return (
-      <div className={`mt-3 grid min-h-0 flex-1 auto-rows-fr gap-3 ${columnas(Math.max(participantes.length, 1))} ${solo ? 'mx-auto w-full max-w-5xl' : ''}`}>
-        {participantes.map((persona) => baldosa(persona, false))}
-      </div>
-    )
-  }
+  // Las baldosas no cambian de padre: si el video se desmonta, la imagen se corta.
   return (
-    <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3">
-      <div className={`grid min-h-0 flex-1 auto-rows-fr gap-3 ${columnas(presentadores.length)}`}>{presentadores.map((persona) => baldosa(persona, false))}</div>
-      {resto.length > 0 && <div className="flex h-36 shrink-0 gap-3 overflow-x-auto">{resto.map((persona) => baldosa(persona, true))}</div>}
+    <div className="relative mt-3 min-h-0 flex-1 overflow-hidden" style={{ containerType: 'size' }}>
+      <div ref={zona} className={`absolute inset-0 ${claseZona(modo, participantes.length, presentadores.length, solo)}`}>
+        {participantes.map((persona) => baldosa(persona))}
+      </div>
     </div>
   )
+}
+
+function modoDe(hay: boolean, vista: Vista, camaras: number): Modo {
+  if (!hay) return 'rejilla'
+  if ((vista === 'lado' || vista === 'abajo') && camaras === 0) return 'solo'
+  return vista
+}
+
+function claseZona(modo: Modo, personas: number, presentadores: number, sola: boolean): string {
+  if (modo === 'lado') return 'overflow-x-hidden overflow-y-auto'
+  if (modo === 'abajo') return 'overflow-x-auto overflow-y-hidden'
+  const celdas = modo === 'solo' ? Math.max(presentadores, 1) : Math.max(personas, 1)
+  const centrada = modo === 'rejilla' && sola ? ' mx-auto max-w-5xl' : ''
+  return `grid auto-rows-fr gap-3 ${columnas(celdas)}${centrada}`
+}
+
+function lugar(
+  modo: Modo,
+  esPresentador: boolean,
+  indicePresentador: number,
+  totalPresentadores: number,
+  indiceCamara: number,
+): { className: string; style?: CSSProperties } {
+  if (modo === 'rejilla' || modo === 'mosaico' || (modo === 'solo' && esPresentador)) {
+    return { className: 'relative h-full min-h-[140px] min-w-0' }
+  }
+  if (modo === 'solo') return { className: 'pointer-events-none absolute top-0 left-0 size-px overflow-hidden opacity-0' }
+  const n = Math.max(totalPresentadores, 1)
+  if (modo === 'lado') {
+    if (esPresentador) {
+      const separacion = n > 1 ? 0.75 : 0
+      return {
+        className: 'sticky left-0 z-10 w-[calc(100%-8.25rem)] sm:w-[calc(100%-11.75rem)] md:w-[calc(100%-13.75rem)]',
+        style: {
+          top: `calc(${indicePresentador} * ((100% - ${(n - 1) * separacion}rem) / ${n} + ${separacion}rem))`,
+          height: `calc((100% - ${(n - 1) * separacion}rem) / ${n})`,
+          marginBottom: indicePresentador < n - 1 ? `${separacion}rem` : 0,
+        },
+      }
+    }
+    return {
+      className: 'absolute right-0 h-32 w-[7.5rem] sm:w-44 md:w-52',
+      style: { top: `calc(${indiceCamara} * (8rem + 0.75rem))` },
+    }
+  }
+  if (esPresentador) {
+    const separacion = n > 1 ? 0.75 : 0
+    return {
+        className: 'sticky left-0 z-10',
+        style: {
+          top: 0,
+          width: '100cqw',
+          height: `calc((100% - 10.25rem - ${(n - 1) * separacion}rem) / ${n})`,
+          marginBottom: indicePresentador < n - 1 ? `${separacion}rem` : 0,
+        },
+    }
+  }
+  return {
+    className: 'absolute bottom-2 h-36 w-48',
+    style: { left: `calc(${indiceCamara} * (12rem + 0.75rem))` },
+  }
 }
 
 function BotonCircular({
@@ -405,11 +570,88 @@ function BotonCircular({
         onClick={onClick}
         aria-label={etiqueta}
         aria-pressed={presionado}
-        className={`inline-flex size-12 items-center justify-center rounded-full ${tono}`}
+        className={`inline-flex size-12 items-center justify-center rounded-full ${movimiento} ${tono}`}
       >
-        {children}
+        <span key={etiqueta} className="sala-icono inline-flex">
+          {children}
+        </span>
       </button>
     </ConNombre>
+  )
+}
+
+function MenuVista({ vista, onElegir, onMover }: { vista: Vista; onElegir: (vista: Vista) => void; onMover: (vista: Vista) => void }) {
+  const raiz = useRef<HTMLDivElement>(null)
+  const moverFoco = useRef(true)
+
+  useEffect(() => {
+    if (!moverFoco.current) return
+    moverFoco.current = false
+    raiz.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus()
+  }, [vista])
+
+  function alTecla(evento: Tecla<HTMLButtonElement>) {
+    const orden = VISTAS.map((item) => item.id)
+    const actual = orden.indexOf(vista)
+    if (evento.key === 'ArrowDown' || evento.key === 'ArrowRight') {
+      evento.preventDefault()
+      moverFoco.current = true
+      onMover(orden[(actual + 1) % orden.length])
+    } else if (evento.key === 'ArrowUp' || evento.key === 'ArrowLeft') {
+      evento.preventDefault()
+      moverFoco.current = true
+      onMover(orden[(actual - 1 + orden.length) % orden.length])
+    }
+  }
+
+  return (
+    <div className="absolute bottom-[calc(100%+12px)] left-1/2 z-40 w-[min(18rem,calc(100vw-2rem))] -translate-x-1/2">
+      <div ref={raiz} id="menu-vista" className="sala-menu rounded-2xl border border-white/10 bg-[#2d2e30] p-2 text-white shadow-xl">
+        <p id="titulo-vista" className="px-3 py-2 text-xs font-semibold text-white/70">
+          Modo de vista
+        </p>
+        <div role="radiogroup" aria-labelledby="titulo-vista" className="flex flex-col gap-1">
+          {VISTAS.map((item) => {
+            const elegido = item.id === vista
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="radio"
+                tabIndex={elegido ? 0 : -1}
+                aria-checked={elegido}
+                onKeyDown={alTecla}
+                onClick={() => onElegir(item.id)}
+                className={`rounded-xl px-3 py-2 text-left ${elegido ? 'bg-white text-[#202124]' : 'text-white hover:bg-white/10'}`}
+              >
+                <span className="flex items-center gap-2 text-sm font-semibold">
+                  {elegido && <IconoMarca />}
+                  {item.nombre}
+                </span>
+                <span className={`mt-0.5 block text-xs ${elegido ? 'text-[#3c4043]' : 'text-white/70'}`}>{item.detalle}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function IconoVista() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M15 4v16" />
+    </svg>
+  )
+}
+
+function IconoMarca() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+      <path d="M5 12.5l4.2 4.2L19 7.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   )
 }
 
