@@ -269,7 +269,7 @@ export function useVideo({ socket, salaId, uid, participantes, conectada, ice, m
     let vigente = true
     const pedir = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
     const audio = microfonoRef.current ? { deviceId: { exact: microfonoRef.current } } : true
-    pedir({ audio, video: true })
+    pedirMediosDisponibles(pedir, audio)
       .then((stream) => {
         if (!vigente) {
           stream.getTracks().forEach((pista) => pista.stop())
@@ -688,4 +688,27 @@ function opcionesDe(lista: MediaDeviceInfo[], tipo: MediaDeviceKind, nombre: str
 
 function pistaEnVivo(stream: MediaStream, tipo: 'audio' | 'video'): boolean {
   return stream.getTracks().some((pista) => pista.kind === tipo && pista.readyState === 'live' && pista.enabled)
+}
+
+async function pedirMediosDisponibles(
+  pedir: (restricciones: MediaStreamConstraints) => Promise<MediaStream>,
+  audio: boolean | MediaTrackConstraints,
+): Promise<MediaStream> {
+  const intentos: MediaStreamConstraints[] = [{ audio, video: true }]
+  if (audio !== true) intentos.push({ audio: true, video: true })
+  intentos.push({ audio, video: false })
+  if (audio !== true) intentos.push({ audio: true, video: false })
+  intentos.push({ audio: false, video: true })
+
+  let primerError: unknown
+  for (const restricciones of intentos) {
+    try {
+      return await pedir(restricciones)
+    } catch (error: unknown) {
+      if (primerError === undefined) primerError = error
+      const nombre = error instanceof DOMException ? error.name : ''
+      if (nombre === 'NotAllowedError' || nombre === 'SecurityError') throw error
+    }
+  }
+  throw primerError
 }
