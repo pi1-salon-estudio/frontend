@@ -269,16 +269,23 @@ export function Cuadricula({
             />
           </label>
         )}
-        {hayAudio && (
-          <BotonCircular
-            etiqueta={estadoPropio.microfono ? 'Micrófono encendido' : 'Micrófono apagado'}
-            presionado={estadoPropio.microfono}
-            peligro={!estadoPropio.microfono}
-            onClick={onAlternarMicrofono}
-          >
-            {estadoPropio.microfono ? <IconoAudio /> : <IconoAudioOff />}
-          </BotonCircular>
-        )}
+        <BotonCircular
+          etiqueta={
+            hayAudio
+              ? estadoPropio.microfono
+                ? 'Micrófono encendido'
+                : 'Micrófono apagado'
+              : fase === 'pidiendo'
+                ? 'Preparando micrófono'
+                : 'Activar micrófono'
+          }
+          presionado={hayAudio ? estadoPropio.microfono : false}
+          peligro={!hayAudio || !estadoPropio.microfono}
+          deshabilitado={!hayAudio && fase === 'pidiendo'}
+          onClick={hayAudio ? onAlternarMicrofono : onReintentar}
+        >
+          {hayAudio && estadoPropio.microfono ? <IconoAudio /> : <IconoAudioOff />}
+        </BotonCircular>
         {hayVideo && (
           <BotonCircular
             etiqueta={estadoPropio.camara ? 'Cámara encendida' : 'Cámara apagada'}
@@ -552,6 +559,7 @@ function BotonCircular({
   presionado,
   peligro = false,
   activo = false,
+  deshabilitado = false,
   onClick,
   children,
 }: {
@@ -559,6 +567,7 @@ function BotonCircular({
   presionado?: boolean
   peligro?: boolean
   activo?: boolean
+  deshabilitado?: boolean
   onClick: () => void
   children: ReactNode
 }) {
@@ -567,10 +576,11 @@ function BotonCircular({
     <ConNombre nombre={etiqueta}>
       <button
         type="button"
+        disabled={deshabilitado}
         onClick={onClick}
         aria-label={etiqueta}
         aria-pressed={presionado}
-        className={`inline-flex size-12 items-center justify-center rounded-full ${movimiento} ${tono}`}
+        className={`inline-flex size-12 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50 ${movimiento} ${tono}`}
       >
         <span key={etiqueta} className="sala-icono inline-flex">
           {children}
