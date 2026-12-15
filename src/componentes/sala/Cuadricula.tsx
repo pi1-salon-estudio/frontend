@@ -352,7 +352,7 @@ export function Cuadricula({
           <IconoChat />
         </BotonCircular>
         <BotonCircular
-          etiqueta={panel === 'personas' ? 'Cerrar la lista de personas' : `Ver las ${cantidad} personas`}
+          etiqueta={panel === 'personas' ? 'Cerrar la lista de personas' : `Ver las personas (${cantidad})`}
           presionado={panel === 'personas'}
           activo={panel === 'personas'}
           onClick={() => alternarPanel('personas')}
@@ -361,6 +361,7 @@ export function Cuadricula({
         </BotonCircular>
         <BotonCircular
           etiqueta={panel === 'audio' ? 'Cerrar la configuración de audio' : 'Configuración de audio'}
+          alinear="fin"
           presionado={panel === 'audio'}
           activo={panel === 'audio'}
           onClick={() => alternarPanel('audio')}
@@ -567,6 +568,7 @@ function BotonCircular({
   activo = false,
   deshabilitado = false,
   noDisponible = false,
+  alinear,
   onClick,
   children,
 }: {
@@ -578,12 +580,13 @@ function BotonCircular({
   // Se ve deshabilitado pero sigue con foco: así el teclado y el lector de pantalla
   // llegan a él y oyen por qué no se puede usar (heurística H1 del sprint 5).
   noDisponible?: boolean
+  alinear?: 'centro' | 'fin'
   onClick: () => void
   children: ReactNode
 }) {
   const tono = peligro ? 'bg-[#c5221f] text-white' : activo ? 'bg-white text-[#202124]' : 'bg-[#3c4043] text-white'
   return (
-    <ConNombre nombre={etiqueta}>
+    <ConNombre nombre={etiqueta} alinear={alinear}>
       <button
         type="button"
         disabled={deshabilitado}

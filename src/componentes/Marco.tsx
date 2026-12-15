@@ -9,10 +9,14 @@ type MarcoProps = {
 
 function menuGuardado(): boolean {
   try {
-    return localStorage.getItem('menu-plegado') === '1'
+    const guardado = localStorage.getItem('menu-plegado')
+    if (guardado !== null) return guardado === '1'
   } catch {
-    return false
+    // Sin almacenamiento se decide por el ancho.
   }
+  // En el celular el menú abierto ocupaba toda la primera pantalla (revisión final, S6-C04):
+  // empieza plegado si la persona no ha elegido otra cosa.
+  return typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches
 }
 
 export function Marco({ children }: MarcoProps) {

@@ -95,7 +95,7 @@ export function EscribirMensaje({ deshabilitado, enviar }: EscribirMensajeProps)
             cambiarTexto(evento.target.value)
             setError('')
           }}
-          className={`h-11 min-w-0 flex-1 rounded-full bg-[#f1f3f4] px-4 text-[15px] text-[#202124] placeholder:text-[#5f6368] disabled:opacity-60 ${error ? 'border-2 border-aviso' : 'border border-transparent'}`}
+          className={`h-11 min-w-0 flex-1 rounded-full bg-[#f1f3f4] px-4 text-[15px] text-[#202124] placeholder:text-[#5f6368] disabled:opacity-60 ${error ? 'border-2 border-aviso' : 'border border-[#80868b]'}`}
         />
         <button
           type="submit"
