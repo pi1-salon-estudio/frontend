@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { tituloPagina } from '../estilos.ts'
 import { useTitulo } from '../use-titulo.ts'
 
@@ -30,6 +31,16 @@ export function Ayuda() {
             <p className="mt-2 leading-relaxed text-piedra">{bloque.texto}</p>
           </article>
         ))}
+        <article className="rounded-lg border border-linea px-6 py-5">
+          <h2 className="text-lg font-semibold">Accesibilidad</h2>
+          <p className="mt-2 leading-relaxed text-piedra">
+            Qué se puede hacer con teclado y lector de pantalla, qué falta y cómo avisarnos de una barrera:{' '}
+            <Link to="/accesibilidad" className="font-semibold text-pino underline">
+              Declaración de accesibilidad
+            </Link>
+            .
+          </p>
+        </article>
       </div>
     </>
   )
