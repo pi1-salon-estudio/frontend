@@ -7,5 +7,8 @@
       ]
     }
   ],
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "rewrites": [
+    { "source": "/__/auth/:path*", "destination": "https://pi1-salon-estudio.firebaseapp.com/__/auth/:path*" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { ResultadoEnvio } from '../../sala/use-sala-en-vivo.ts'
 import { LARGO_MAXIMO_MENSAJE } from '../../tiempo-real/contrato.ts'
 
@@ -15,6 +15,16 @@ export function EscribirMensaje({ deshabilitado, enviar }: EscribirMensajeProps)
   const [error, setError] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [foco, setFoco] = useState(0)
+  // Lo que hay en el campo en este momento, para leerlo cuando termina un envío.
+  const textoRef = useRef('')
+  const enviandoRef = useRef(false)
+  // Enter mientras otro mensaje se envía: se manda apenas termine el anterior.
+  const otroEnCola = useRef(false)
+
+  function cambiarTexto(valor: string) {
+    textoRef.current = valor
+    setTexto(valor)
+  }
 
   useEffect(() => {
     if (foco === 0) return
@@ -23,15 +33,40 @@ export function EscribirMensaje({ deshabilitado, enviar }: EscribirMensajeProps)
 
   async function alEnviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault()
-    const limpio = texto.trim()
+    const limpio = textoRef.current.trim()
     // US-10 «Mensaje vacío»: no se envía nada.
-    if (!limpio || enviando || deshabilitado) return
+    if (!limpio || deshabilitado) return
+    if (enviandoRef.current) {
+      otroEnCola.current = true
+      return
+    }
+    enviandoRef.current = true
     setEnviando(true)
-    setError('')
-    const resultado = await enviar(limpio)
+    let siguiente: string | null = limpio
+    // El campo se vacía al enviar, no al recibir la respuesta: así lo que se escribe
+    // mientras viaja el mensaje no se borra (hallazgo D6 del sprint 6).
+    while (siguiente) {
+      const actual: string = siguiente
+      cambiarTexto('')
+      setError('')
+      const resultado = await enviar(actual)
+      if (!resultado.ok) {
+        otroEnCola.current = false
+        if (!textoRef.current.trim()) {
+          // Nada nuevo en el campo: vuelve el mensaje que no salió, para reenviarlo.
+          cambiarTexto(actual)
+          setError(resultado.mensaje)
+        } else {
+          setError(`${resultado.mensaje} No se envió: «${actual}».`)
+        }
+        break
+      }
+      const pendiente = otroEnCola.current ? textoRef.current.trim() : ''
+      otroEnCola.current = false
+      siguiente = pendiente || null
+    }
+    enviandoRef.current = false
     setEnviando(false)
-    if (resultado.ok) setTexto('')
-    else setError(resultado.mensaje)
     setFoco((n) => n + 1)
   }
 
@@ -55,7 +90,7 @@ export function EscribirMensaje({ deshabilitado, enviar }: EscribirMensajeProps)
           aria-invalid={error ? true : undefined}
           aria-describedby={errorId}
           onChange={(evento) => {
-            setTexto(evento.target.value)
+            cambiarTexto(evento.target.value)
             setError('')
           }}
           className={`h-11 min-w-0 flex-1 rounded-full bg-[#f1f3f4] px-4 text-[15px] text-[#202124] placeholder:text-[#5f6368] disabled:opacity-60 ${error ? 'border-2 border-aviso' : 'border border-transparent'}`}
