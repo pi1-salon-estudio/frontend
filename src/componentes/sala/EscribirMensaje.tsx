@@ -19,7 +19,9 @@ export function EscribirMensaje({ deshabilitado, enviar }: EscribirMensajeProps)
   const textoRef = useRef('')
   const enviandoRef = useRef(false)
   // Enter mientras otro mensaje se envía: se manda apenas termine el anterior.
-  const otroEnCola = useRef(false)
+  // Mensajes enviados con Enter mientras otro viajaba. Cada uno se guarda al pulsar Enter,
+  // así lo que se escribe después no se pega al anterior.
+  const cola = useRef<string[]>([])
 
   function cambiarTexto(valor: string) {
     textoRef.current = valor
@@ -37,7 +39,8 @@ export function EscribirMensaje({ deshabilitado, enviar }: EscribirMensajeProps)
     // US-10 «Mensaje vacío»: no se envía nada.
     if (!limpio || deshabilitado) return
     if (enviandoRef.current) {
-      otroEnCola.current = true
+      cola.current.push(limpio)
+      cambiarTexto('')
       return
     }
     enviandoRef.current = true
@@ -51,19 +54,18 @@ export function EscribirMensaje({ deshabilitado, enviar }: EscribirMensajeProps)
       setError('')
       const resultado = await enviar(actual)
       if (!resultado.ok) {
-        otroEnCola.current = false
-        if (!textoRef.current.trim()) {
+        const sinEnviar = [actual, ...cola.current]
+        cola.current = []
+        if (!textoRef.current.trim() && sinEnviar.length === 1) {
           // Nada nuevo en el campo: vuelve el mensaje que no salió, para reenviarlo.
           cambiarTexto(actual)
           setError(resultado.mensaje)
         } else {
-          setError(`${resultado.mensaje} No se envió: «${actual}».`)
+          setError(`${resultado.mensaje} No se envió: ${sinEnviar.map((m) => `«${m}»`).join(', ')}.`)
         }
         break
       }
-      const pendiente = otroEnCola.current ? textoRef.current.trim() : ''
-      otroEnCola.current = false
-      siguiente = pendiente || null
+      siguiente = cola.current.shift() ?? null
     }
     enviandoRef.current = false
     setEnviando(false)
