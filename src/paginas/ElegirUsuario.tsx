@@ -5,7 +5,7 @@ import { Campo } from '../componentes/Campo.tsx'
 import { btnPrimario, btnSecundario, tarjeta, textoSecundario, tituloPagina } from '../estilos.ts'
 import { cerrarAuth, tokenActual } from '../firebase/ingresar.ts'
 import { destinoPedido } from '../sesion/destino.ts'
-import { validarNombreUsuario } from '../sesion/validar-registro.ts'
+import { normalizarNombreUsuario, validarNombreUsuario } from '../sesion/validar-registro.ts'
 import { useSesion } from '../sesion/use-sesion.ts'
 import { useTitulo } from '../use-titulo.ts'
 
@@ -55,7 +55,7 @@ export function ElegirUsuario() {
     setFase('cargando')
     try {
       const token = await tokenActual()
-      await completarConGoogle(token, nombre.trim())
+      await completarConGoogle(token, normalizarNombreUsuario(nombre))
       await reintentar()
     } catch (fallo) {
       if (fallo instanceof ErrorApi && fallo.campos.nombreUsuario) setError(fallo.campos.nombreUsuario)
@@ -156,7 +156,7 @@ export function ElegirUsuario() {
             id="nombreUsuario"
             etiqueta="Nombre de usuario"
             autoComplete="username"
-            ayuda="De 3 a 20 caracteres. Empieza con una letra y sigue con letras, números o guion bajo."
+            ayuda="De 3 a 30 caracteres. Empieza con una letra. Puedes usar espacios entre palabras, por ejemplo «Ana Ruiz»."
             valor={nombre}
             error={error}
             deshabilitado={ocupado}

@@ -8,7 +8,7 @@ import { btnPrimario, tarjeta, textoSecundario, tituloPagina } from '../estilos.
 import { ErrorConfiguracion } from '../firebase/cliente.ts'
 import { ingresarConCorreo, ingresarConGoogle } from '../firebase/ingresar.ts'
 import { useSesion } from '../sesion/use-sesion.ts'
-import { primerCampo, validarRegistro, type DatosRegistro } from '../sesion/validar-registro.ts'
+import { normalizarNombreUsuario, primerCampo, validarRegistro, type DatosRegistro } from '../sesion/validar-registro.ts'
 import { useTitulo } from '../use-titulo.ts'
 
 const VACIO: DatosRegistro = {
@@ -92,7 +92,7 @@ export function Registro() {
     const enviados = {
       nombres: datos.nombres.trim(),
       apellidos: datos.apellidos.trim(),
-      nombreUsuario: datos.nombreUsuario.trim(),
+      nombreUsuario: normalizarNombreUsuario(datos.nombreUsuario),
       avatar: datos.avatar.trim(),
       correo: datos.correo.trim().toLowerCase(),
       contrasena: datos.contrasena,
@@ -188,7 +188,7 @@ export function Registro() {
             id="nombreUsuario"
             etiqueta="Nombre de usuario"
             autoComplete="username"
-            ayuda="De 3 a 20 caracteres. Empieza con una letra y sigue con letras, números o guion bajo."
+            ayuda="De 3 a 30 caracteres. Empieza con una letra. Puedes usar espacios entre palabras, por ejemplo «Ana Ruiz»."
             valor={datos.nombreUsuario}
             error={errores.nombreUsuario}
             deshabilitado={ocupado}
