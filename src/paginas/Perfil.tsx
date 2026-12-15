@@ -8,7 +8,7 @@ import { ElegirAvatar } from '../componentes/ElegirAvatar.tsx'
 import { btnPeligro, btnPeligroLleno, btnPrimario, btnSecundario, tituloPagina } from '../estilos.ts'
 import { cerrarAuth, tokenActual } from '../firebase/ingresar.ts'
 import { desmarcarCierreVoluntario, marcarCorreoCambiado, marcarCuentaEliminada } from '../sesion/cierre-voluntario.ts'
-import { primerCampo, validarCambioPerfil } from '../sesion/validar-registro.ts'
+import { normalizarNombreUsuario, primerCampo, validarCambioPerfil } from '../sesion/validar-registro.ts'
 import { useSesion } from '../sesion/use-sesion.ts'
 import { useTitulo } from '../use-titulo.ts'
 
@@ -114,7 +114,7 @@ export function Perfil() {
       const guardado = await guardarPerfil(token, {
         nombres: nombres.trim(),
         apellidos: apellidos.trim(),
-        nombreUsuario: nombreUsuario.trim(),
+        nombreUsuario: normalizarNombreUsuario(nombreUsuario),
         avatar: avatar.trim(),
         correo: correoEnviado,
       })
@@ -235,7 +235,7 @@ export function Perfil() {
           id="nombreUsuario"
           etiqueta="Nombre de usuario"
           autoComplete="username"
-          ayuda="De 3 a 20 caracteres. Empieza con una letra."
+          ayuda="De 3 a 30 caracteres. Empieza con una letra. Puedes usar espacios entre palabras, por ejemplo «Ana Ruiz»."
           valor={nombreUsuario}
           error={errores.nombreUsuario}
           deshabilitado={ocupado}

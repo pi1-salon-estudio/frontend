@@ -1,4 +1,17 @@
-const NOMBRE_USUARIO = /^[A-Za-z][A-Za-z0-9_]{2,19}$/
+// Igual que la API: palabras de letras (con tilde y ñ), números o guion bajo, separadas
+// por un espacio, empezando con letra, de 3 a 30 caracteres. «JHOnnier Becerra» vale.
+const NOMBRE_USUARIO = /^\p{L}[\p{L}\p{N}_]*(?: [\p{L}\p{N}_]+)*$/u
+export const AYUDA_NOMBRE_USUARIO =
+  'Usa de 3 a 30 caracteres: empieza con una letra y sigue con letras, números, guion bajo o espacios entre palabras.'
+
+// Quita los espacios de los extremos y deja uno solo entre palabras, como la API.
+export function normalizarNombreUsuario(valor: string): string {
+  return valor.trim().replace(/\s+/gu, ' ')
+}
+
+function nombreUsuarioValido(nombre: string): boolean {
+  return nombre.length >= 3 && nombre.length <= 30 && NOMBRE_USUARIO.test(nombre)
+}
 const CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export type DatosRegistro = {
@@ -16,7 +29,7 @@ export function validarRegistro(datos: DatosRegistro): Record<string, string> {
   const campos: Record<string, string> = {}
   const nombres = datos.nombres.trim()
   const apellidos = datos.apellidos.trim()
-  const nombreUsuario = datos.nombreUsuario.trim()
+  const nombreUsuario = normalizarNombreUsuario(datos.nombreUsuario)
   const avatar = datos.avatar.trim()
   const correo = datos.correo.trim().toLowerCase()
   const contrasena = datos.contrasena
@@ -28,10 +41,7 @@ export function validarRegistro(datos: DatosRegistro): Record<string, string> {
   else if (apellidos.length > 80) campos.apellidos = 'Los apellidos no pueden pasar de 80 caracteres.'
 
   if (!nombreUsuario) campos.nombreUsuario = 'Elige un nombre de usuario.'
-  else if (!NOMBRE_USUARIO.test(nombreUsuario)) {
-    campos.nombreUsuario =
-      'Usa de 3 a 20 caracteres: empieza con una letra y sigue con letras, números o guion bajo.'
-  }
+  else if (!nombreUsuarioValido(nombreUsuario)) campos.nombreUsuario = AYUDA_NOMBRE_USUARIO
 
   if (!avatar) campos.avatar = 'Elige un avatar.'
   else if (avatar.length > 2000) campos.avatar = 'El avatar es demasiado largo.'
@@ -78,11 +88,9 @@ export function validarCambioPerfil(datos: {
 }
 
 export function validarNombreUsuario(nombreUsuario: string): string | null {
-  const nombre = nombreUsuario.trim()
+  const nombre = normalizarNombreUsuario(nombreUsuario)
   if (!nombre) return 'Elige un nombre de usuario.'
-  if (!NOMBRE_USUARIO.test(nombre)) {
-    return 'Usa de 3 a 20 caracteres: empieza con una letra y sigue con letras, números o guion bajo.'
-  }
+  if (!nombreUsuarioValido(nombre)) return AYUDA_NOMBRE_USUARIO
   return null
 }
 
