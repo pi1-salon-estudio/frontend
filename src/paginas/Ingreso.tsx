@@ -225,14 +225,14 @@ export function Ingreso() {
               />
               Recordarme
             </label>
-            <button type="button" disabled={ocupado} onClick={() => void recuperar()} className="font-semibold text-[#1d4ed8] disabled:opacity-60">
+            <button type="button" disabled={ocupado} onClick={() => void recuperar()} className={`font-semibold disabled:opacity-60 ${claro ? 'text-[#1d4ed8]' : 'text-[#93c5fd]'}`}>
               ¿Olvidaste tu contraseña?
             </button>
           </div>
           <button
             type="submit"
             disabled={ocupado}
-            className="mt-5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#60a5fa] to-[#2563eb] text-base font-semibold text-white shadow-[0_10px_24px_rgba(37,99,235,0.35)] disabled:opacity-70"
+            className="mt-5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#2563eb] to-[#1d4ed8] text-base font-semibold text-white shadow-[0_10px_24px_rgba(37,99,235,0.35)] disabled:opacity-70"
           >
             {fase === 'cargando' ? 'Ingresando…' : 'Ingresar'}
             <span aria-hidden="true">→</span>
@@ -248,7 +248,7 @@ export function Ingreso() {
         </div>
         <p className={`mt-5 text-center text-sm ${claro ? 'text-[#475569]' : 'text-[#cbd5e1]'}`}>
           ¿No tienes cuenta?{' '}
-          <Link to="/registro" className="font-semibold text-[#1d4ed8] underline">
+          <Link to="/registro" className={`font-semibold underline ${claro ? 'text-[#1d4ed8]' : 'text-[#93c5fd]'}`}>
             Regístrate
           </Link>
         </p>
@@ -327,7 +327,7 @@ function CampoRedondo({
           aria-invalid={error ? true : undefined}
           aria-describedby={errorId}
           onChange={(evento) => onChange(evento.target.value)}
-          className={`h-12 w-full rounded-2xl pr-12 pl-11 text-[15px] shadow-sm disabled:opacity-70 ${claro ? 'border border-white bg-white/80 text-[#0f172a] placeholder:text-[#64748b]' : 'border border-white/10 bg-white/10 text-white placeholder:text-[#cbd5e1]'} ${error ? 'border-2 border-aviso' : ''}`}
+          className={`h-12 w-full rounded-2xl pr-12 pl-11 text-[15px] shadow-sm disabled:opacity-70 ${claro ? 'border border-[#64748b] bg-white/80 text-[#0f172a] placeholder:text-[#64748b]' : 'border border-white/50 bg-white/10 text-white placeholder:text-[#cbd5e1]'} ${error ? 'border-2 border-aviso' : ''}`}
         />
         {extra}
       </div>
