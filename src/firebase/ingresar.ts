@@ -6,6 +6,7 @@ import {
   setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
 } from 'firebase/auth'
 import { firebaseConfigurado, obtenerAuth } from './cliente.ts'
@@ -54,17 +55,30 @@ export async function enviarRecuperacion(correo: string): Promise<void> {
 export async function ingresarConGoogle(recordar = true): Promise<void> {
   const proveedor = new GoogleAuthProvider()
   proveedor.setCustomParameters({ prompt: 'select_account' })
-  // La redirección volvía a Ingreso sin sesión. La ventana sí puede volver:
-  // la aplicación ya permite que el origen se comunique con ella.
   const auth = obtenerAuth()
   marcarLlegadaGoogle()
   try {
     await setPersistence(auth, recordar ? browserLocalPersistence : browserSessionPersistence)
+    // Con la ventana, Firebase pregunta una y otra vez si sigue abierta, y la política
+    // COOP de la página de Google hace que Chrome lo marque como error en la consola
+    // (hallazgo D7 del sprint 6). La redirección no tiene ese problema, pero solo vuelve
+    // con sesión si el dominio de autenticación es el mismo de la app: en noviembre
+    // volvía a Ingreso sin sesión porque era firebaseapp.com y el navegador separa su
+    // almacenamiento. vercel.json reenvía /__/auth a Firebase para que eso funcione.
+    // Mientras VITE_FIREBASE_AUTH_DOMAIN no sea el dominio de la app, se usa la ventana.
+    if (usaRedireccion(auth.config.authDomain)) {
+      await signInWithRedirect(auth, proveedor)
+      return
+    }
     await signInWithPopup(auth, proveedor)
   } catch (error) {
     desmarcarLlegadaGoogle()
     throw new ErrorIngreso(mensajeDeIngreso(error), codigoDe(error))
   }
+}
+
+export function usaRedireccion(authDomain: string | undefined, host = window.location.host): boolean {
+  return Boolean(authDomain) && authDomain === host
 }
 
 export async function cerrarAuth(): Promise<void> {

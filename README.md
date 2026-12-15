@@ -22,13 +22,26 @@ React 19, TypeScript, Vite 8, Tailwind CSS 4 y ESLint con `eslint-plugin-jsx-a11
 |---|---|---|---|
 | `VITE_API_URL` | URL base de la API, sin `/` al final | `http://localhost:3000` o la URL de Render | `https://pi1-salon-estudio-api.onrender.com` (Production y Preview) |
 | `VITE_FIREBASE_API_KEY` | Configuración pública de Firebase Authentication | La de la consola de Firebase | La misma, en Production y Preview |
-| `VITE_FIREBASE_AUTH_DOMAIN` | Dominio de autenticación del proyecto | La de la consola de Firebase | La misma, en Production y Preview |
+| `VITE_FIREBASE_AUTH_DOMAIN` | Dominio de autenticación del proyecto | `pi1-salon-estudio.firebaseapp.com` | `pi1-salon-estudio.vercel.app` en Production (ver «Ingreso con Google» abajo); `pi1-salon-estudio.firebaseapp.com` en Preview |
 | `VITE_FIREBASE_PROJECT_ID` | Identificador del proyecto de Firebase | La de la consola de Firebase | La misma, en Production y Preview |
 | `VITE_REALTIME_URL` | URL del servidor de tiempo real (Socket.IO), sin `/` al final | `http://localhost:4000` o la URL de Render | `https://pi1-salon-estudio-realtime.onrender.com` (Production y Preview) |
 
 Todo lo que empieza por `VITE_` queda escrito dentro del JavaScript que descarga el navegador, así que cualquiera lo puede leer. Aquí nunca van llaves, contraseñas ni tokens. Si algo tiene que ser secreto, vive en el backend.
 
 Vite lee estas variables al compilar, no al abrir la página. Si cambias una en Vercel, hay que volver a desplegar para que se note.
+
+### Ingreso con Google
+
+Si `VITE_FIREBASE_AUTH_DOMAIN` es el mismo dominio donde corre la app, el ingreso con Google usa redirección. Si no, usa una ventana emergente. Con la ventana, Firebase revisa una y otra vez si sigue abierta, y la política COOP de la página de Google hace que Chrome escriba «Cross-Origin-Opener-Policy policy would block the window.closed call» en la consola.
+
+Para usar la redirección en producción:
+
+1. `vercel.json` ya reenvía `/__/auth/*` a `https://pi1-salon-estudio.firebaseapp.com/__/auth/*`.
+2. En Google Cloud, en el cliente OAuth web que usa Firebase, se agrega como URI de redirección autorizado `https://pi1-salon-estudio.vercel.app/__/auth/handler`.
+3. En Firebase, en Authentication → Configuración → Dominios autorizados, debe estar `pi1-salon-estudio.vercel.app`.
+4. En Vercel (Production), `VITE_FIREBASE_AUTH_DOMAIN=pi1-salon-estudio.vercel.app`, y se vuelve a desplegar.
+
+En local y en Preview el dominio no coincide y se sigue usando la ventana.
 
 ## Qué muestra esta versión
 
