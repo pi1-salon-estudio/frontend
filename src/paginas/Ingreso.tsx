@@ -225,7 +225,7 @@ export function Ingreso() {
               />
               Recordarme
             </label>
-            <button type="button" disabled={ocupado} onClick={() => void recuperar()} className="font-semibold text-[#2563eb] disabled:opacity-60">
+            <button type="button" disabled={ocupado} onClick={() => void recuperar()} className="font-semibold text-[#1d4ed8] disabled:opacity-60">
               ¿Olvidaste tu contraseña?
             </button>
           </div>
@@ -240,7 +240,7 @@ export function Ingreso() {
         </form>
         <div className="my-6 flex w-full items-center gap-3" aria-hidden="true">
           <span className={`h-px flex-1 ${claro ? 'bg-[#cbd5e1]' : 'bg-white/20'}`} />
-          <span className={`text-[11px] tracking-[0.14em] ${claro ? 'text-[#64748b]' : 'text-[#94a3b8]'}`}>O CONTINÚA CON</span>
+          <span className={`text-[11px] tracking-[0.14em] ${claro ? 'text-[#475569]' : 'text-[#94a3b8]'}`}>O CONTINÚA CON</span>
           <span className={`h-px flex-1 ${claro ? 'bg-[#cbd5e1]' : 'bg-white/20'}`} />
         </div>
         <div className="w-full">
@@ -248,7 +248,7 @@ export function Ingreso() {
         </div>
         <p className={`mt-5 text-center text-sm ${claro ? 'text-[#475569]' : 'text-[#cbd5e1]'}`}>
           ¿No tienes cuenta?{' '}
-          <Link to="/registro" className="font-semibold text-[#2563eb] underline">
+          <Link to="/registro" className="font-semibold text-[#1d4ed8] underline">
             Regístrate
           </Link>
         </p>
