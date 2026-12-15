@@ -1,5 +1,6 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { Marco } from './componentes/Marco.tsx'
+import { Accesibilidad } from './paginas/Accesibilidad.tsx'
 import { Ayuda } from './paginas/Ayuda.tsx'
 import { ElegirUsuario } from './paginas/ElegirUsuario.tsx'
 import { Ingreso } from './paginas/Ingreso.tsx'
@@ -48,6 +49,7 @@ export default function App() {
               }
             />
             <Route path="/ayuda" element={<Ayuda />} />
+            <Route path="/accesibilidad" element={<Accesibilidad />} />
             <Route path="*" element={<NoEncontrada />} />
           </Routes>
         </Marco>

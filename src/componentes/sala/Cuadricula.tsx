@@ -304,8 +304,9 @@ export function Cuadricula({
                 : 'Compartir pantalla'
               : 'Compartir pantalla no está disponible en este navegador'
           }
-          presionado={estadoPropio.presentando}
+          presionado={puedeCompartir ? estadoPropio.presentando : undefined}
           activo={estadoPropio.presentando}
+          noDisponible={!puedeCompartir}
           onClick={onCompartir}
         >
           <IconoPantalla />
@@ -328,6 +329,11 @@ export function Cuadricula({
             </ConNombre>
             {menuVista && <MenuVista vista={vista} onElegir={(siguiente) => aplicarVista(siguiente, true)} onMover={(siguiente) => aplicarVista(siguiente, false)} />}
           </div>
+        )}
+        {!puedeCompartir && !avisoPantalla && (
+          <p className="w-full text-center text-sm text-white">
+            Este navegador no deja compartir la pantalla. Ábrelo en un computador.
+          </p>
         )}
         {avisoPantalla && (
           <p key={avisoPantalla} role="status" className="sala-entrar w-full text-center text-sm text-white">
@@ -560,6 +566,7 @@ function BotonCircular({
   peligro = false,
   activo = false,
   deshabilitado = false,
+  noDisponible = false,
   onClick,
   children,
 }: {
@@ -568,6 +575,9 @@ function BotonCircular({
   peligro?: boolean
   activo?: boolean
   deshabilitado?: boolean
+  // Se ve deshabilitado pero sigue con foco: así el teclado y el lector de pantalla
+  // llegan a él y oyen por qué no se puede usar (heurística H1 del sprint 5).
+  noDisponible?: boolean
   onClick: () => void
   children: ReactNode
 }) {
@@ -577,10 +587,11 @@ function BotonCircular({
       <button
         type="button"
         disabled={deshabilitado}
-        onClick={onClick}
+        aria-disabled={noDisponible || undefined}
+        onClick={noDisponible ? undefined : onClick}
         aria-label={etiqueta}
         aria-pressed={presionado}
-        className={`inline-flex size-12 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50 ${movimiento} ${tono}`}
+        className={`inline-flex size-12 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${movimiento} ${tono}`}
       >
         <span key={etiqueta} className="sala-icono inline-flex">
           {children}
