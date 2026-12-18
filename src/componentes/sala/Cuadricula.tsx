@@ -353,6 +353,7 @@ export function Cuadricula({
         </BotonCircular>
         <BotonCircular
           etiqueta={panel === 'personas' ? 'Cerrar la lista de personas' : `Ver las personas (${cantidad})`}
+          alinear="fin"
           presionado={panel === 'personas'}
           activo={panel === 'personas'}
           onClick={() => alternarPanel('personas')}
