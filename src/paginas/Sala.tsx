@@ -130,7 +130,8 @@ function SalaAbierta({ sala, uid, onCambio }: SalaAbiertaProps) {
   return (
     <div className="flex h-dvh min-h-0 flex-col bg-[#202124] text-white">
       <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-3">
-        <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{sala.nombre}</h1>
+        {/* Con base de 10rem, en el celular los botones del anfitrión bajan de línea y el nombre no se corta a una letra (S6-C06). */}
+        <h1 className="min-w-0 grow basis-40 truncate text-lg font-semibold">{sala.nombre}</h1>
         <p className="text-sm text-white/80">{sala.esAnfitrion ? 'Anfitrión' : 'En la sala'}</p>
         {sala.esAnfitrion && (
           <div className="flex flex-wrap gap-2">
